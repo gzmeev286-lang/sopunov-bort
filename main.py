@@ -9,6 +9,12 @@ from functools import wraps
 from datetime import datetime
 import re
 import html
+import threading
+import time
+import urllib.request
+import urllib.error
+import urllib.parse
+from decimal import Decimal, InvalidOperation
 
 
 class BlueButton(types.InlineKeyboardButton):
@@ -26,6 +32,26 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 if not BOT_TOKEN:
     raise RuntimeError("Не задан BOT_TOKEN. В PowerShell выполните: $env:BOT_TOKEN=\"НОВЫЙ_ТОКЕН_ОТ_BOTFATHER\"")
 bot = telebot.TeleBot(BOT_TOKEN)
+
+# Ранняя диагностическая команда: доступна участникам группы, чтобы проверить
+# получение команд ботом независимо от списка OWNERS.
+@bot.message_handler(commands=['testwelcome'])
+def test_welcome_command(message):
+    print(f"[WELCOME TEST] Команда получена: chat_id={message.chat.id}, user_id={getattr(message.from_user, 'id', None)}, text={message.text!r}")
+    if message.chat.type not in ('group', 'supergroup'):
+        bot.reply_to(message, "Команда работает только в группе Rapter team.")
+        return
+    try:
+        sent = bot.send_message(
+            chat_id=-1005800230332,
+            text='👋 Тест приветствия RAPTER TEAM 💙\n\nСообщения в теме «Чат» отправляются.',
+            message_thread_id=7
+        )
+        bot.reply_to(message, "Тестовое сообщение отправлено в тему «Чат» (ID 7).")
+        print(f"[WELCOME TEST] Успех: message_id={sent.message_id}, topic_id=7")
+    except Exception as exc:
+        bot.reply_to(message, f"Не удалось отправить тест в тему «Чат»: {exc}")
+        print(f"[WELCOME TEST] Ошибка отправки: {exc}")
 OWNERS = [8754670802]
 FORMER_OWNER_IDS = {6129751292, 8620998059}
 ADMINS = OWNERS.copy()
@@ -79,6 +105,13 @@ LOG_BOT_TOKEN = os.getenv('LOG_BOT_TOKEN')
 LOG_BOT_CHAT_ID = -1005800230332
 LOG_BOT_THREAD_ID = 2
 log_bot = telebot.TeleBot(LOG_BOT_TOKEN) if LOG_BOT_TOKEN else None
+
+# Платежи по сделкам, созданным продавцом, поступают напрямую на кошелёк поддержки.
+TON_PAYMENT_WALLET = "UQAusSYJXtA4DHRVTnG2-YgSw3ti8DQ8-R90Jd9Z1zRz2L7a"
+TONAPI_KEY = os.getenv("TONAPI_KEY")
+TONAPI_BASE_URL = "https://tonapi.io/v2"
+TON_MONITOR_INTERVAL = 15
+TON_MONITOR_LIMIT = 100
 
 
 def send_log_message(message, parse_mode='HTML'):
@@ -178,11 +211,20 @@ def render_photo_menu(chat_id, caption, markup):
         except telebot.apihelper.ApiTelegramException:
             pass
 
-    with open('ava.jpg', 'rb') as photo:
-        sent_message = bot.send_photo(
+    # ava.jpg необязателен: если файла нет на хостинге, меню отправляется обычным сообщением.
+    if os.path.isfile('ava.jpg'):
+        with open('ava.jpg', 'rb') as photo:
+            sent_message = bot.send_photo(
+                chat_id,
+                photo,
+                caption=blue_caption(caption),
+                reply_markup=markup,
+                parse_mode='HTML'
+            )
+    else:
+        sent_message = bot.send_message(
             chat_id,
-            photo,
-            caption=blue_caption(caption),
+            blue_caption(caption),
             reply_markup=markup,
             parse_mode='HTML'
         )
@@ -553,9 +595,7 @@ def create_role_seller(call):
     chat_id = call.message.chat.id
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(
-        BlueButton("💎 TON-кошелёк", callback_data='deal_ton'),
-        BlueButton("💳 Банковская карта", callback_data='deal_card'),
-        BlueButton("⭐ Telegram Stars", callback_data='deal_stars'),
+        BlueButton("💎 Оплата настоящими TON", callback_data='deal_ton'),
         BlueButton("🔹 В главное меню", callback_data='back_to_menu')
     )
     bot.edit_message_caption(
@@ -571,27 +611,26 @@ def create_role_seller(call):
 @bot.callback_query_handler(func=lambda call: call.data == 'deal_ton')
 def deal_ton(call):
     chat_id = call.message.chat.id
-    user_id = call.from_user.id
+    user_states[chat_id] = 'waiting_for_deal_amount'
+    user_data[chat_id] = {
+        'currency': 'TON',
+        'payment_method': 'ton',
+        'creator_role': 'seller'
+    }
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(BlueButton("🔹 В главное меню", callback_data='back_to_menu'))
 
-    if str(user_id) not in data or 'ton' not in data[str(user_id)]:
-        markup = types.InlineKeyboardMarkup(row_width=1)
-        item1 = BlueButton("📩 Управление реквизитами", callback_data='manage_details')
-        markup.add(item1)
-        bot.edit_message_caption(chat_id=chat_id, message_id=photo_message_ids[chat_id],
-                                 caption="❌ <b>Сначала добавьте реквизиты перед созданием сделки.</b>",
-                                 parse_mode='HTML', reply_markup=markup)
-    else:
-        user_states[chat_id] = 'waiting_for_deal_amount'
-        user_data[chat_id] = {'currency': 'TON', 'payment_method': 'ton'}
-        markup = types.InlineKeyboardMarkup(row_width=1)
-        item1 = BlueButton("💱 Изменить валюту", callback_data='change_currency')
-        item2 = BlueButton("🔹 В главное меню", callback_data='back_to_menu')
-        markup.add(item1, item2)
-
-        bot.edit_message_caption(chat_id=chat_id, message_id=photo_message_ids[chat_id],
-                                 caption="💼 <b>Создание сделки</b>\n\n"
-                                         "Введите сумму TON сделки в формате: <code>100.5</code>",
-                                 parse_mode='HTML', reply_markup=markup)
+    bot.edit_message_caption(
+        chat_id=chat_id,
+        message_id=photo_message_ids[chat_id],
+        caption=(
+            "💼 <b>Создание сделки</b>\n\n"
+            "Покупатель оплатит настоящими TON напрямую на кошелёк поддержки.\n"
+            "Введите сумму TON в формате: <code>1.5</code>"
+        ),
+        parse_mode='HTML',
+        reply_markup=markup
+    )
 
 @bot.callback_query_handler(func=lambda call: call.data == 'deal_card')
 def deal_card(call):
@@ -1442,10 +1481,13 @@ def process_deal_description(message):
         # Прежний сценарий продавца сохраняется без изменения.
         deal = {
             'seller_id': user_id,
+            'creator_role': 'seller',
             'amount': deal_amount,
             'description': description,
-            'currency': currency,
-            'payment_method': payment_method,
+            'currency': 'TON',
+            'payment_method': 'ton',
+            'ton_monitor_enabled': True,
+            'created_at': int(datetime.now().timestamp()),
             'status': 'open'
         }
         link_label = 'Ссылка для покупателя'
@@ -1716,7 +1758,21 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
     currency = amount_currency_label(deal['currency'])
     description = deal['description']
 
-    payment_address = "UQCu-PPts_eqX31ww9pm9D3eXt8ARNX4YElKiWAHEUSls0G-"
+    is_seller_created_ton = (
+        deal.get('creator_role', 'seller') == 'seller'
+        and deal.get('payment_method') == 'ton'
+    )
+    if is_seller_created_ton:
+        payment_address = TON_PAYMENT_WALLET
+        amount_nano = int((Decimal(str(amount)) * Decimal('1000000000')).to_integral_value())
+        payment_link = f"ton://transfer/{payment_address}?amount={amount_nano}&text={urllib.parse.quote(deal_code)}"
+        payment_note = "Оплата поступит напрямую на кошелёк поддержки."
+    else:
+        # Старый сценарий сделок, созданных покупателем, не меняем.
+        payment_address = "UQCu-PPts_eqX31ww9pm9D3eXt8ARNX4YElKiWAHEUSls0G-"
+        payment_link = f"ton://transfer/1?amount={amount}&text={deal_code}"
+        payment_note = ""
+
     memo = deal_code
 
     deal_info_message = f"""
@@ -1734,11 +1790,13 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
 💰 Сумма к оплате: <code>{amount}</code> {currency}
 📝 Комментарий к платежу(мемо): <code>{memo}</code>
 
+{payment_note}
+
 ⚠️ <b>Пожалуйста, убедитесь в правильности данных перед оплатой. Комментарий(мемо) обязателен!</b>
 """
 
     markup = types.InlineKeyboardMarkup(row_width=2)
-    item1 = BlueButton("Открыть в Tonkeeper", url=f"ton://transfer/1?amount={amount}&text={memo}")
+    item1 = BlueButton("Открыть в Tonkeeper", url=payment_link)
     item2 = BlueButton("✅ Подтвердить оплату", callback_data=f"confirm_payment_{deal_code}")
     item3 = BlueButton("❌ Выйти из сделки", callback_data=f"exit_deal_{deal_code}")
     markup.add(item1)
@@ -2005,7 +2063,8 @@ def back_to_menu(call):
 
 def set_bot_commands():
     default_commands = [
-        BotCommand("start", "Запустить бота")
+        BotCommand("start", "Запустить бота"),
+        BotCommand("testwelcome", "Проверить приветствие в теме Чат")
     ]
 
     admin_commands = [
@@ -2082,28 +2141,6 @@ def welcome_new_members(message):
             print(f'[WELCOME] Ошибка отправки в тему Чат (ID {WELCOME_THREAD_ID}): {exc}')
 
 
-@bot.message_handler(commands=['testwelcome'])
-def test_welcome_command(message):
-    # Diagnostic command: verifies that the main bot can post to topic 7.
-    if message.chat.type not in ('group', 'supergroup'):
-        bot.reply_to(message, "Команда работает только в группе Rapter team.")
-        return
-    if message.from_user.id not in OWNERS:
-        bot.reply_to(message, "Эта тестовая команда доступна только владельцу бота.")
-        return
-    try:
-        sent = bot.send_message(
-            chat_id=WELCOME_CHAT_ID,
-            text='👋 Тест приветствия RAPTER TEAM 💙\n\nСообщения в теме «Чат» отправляются.',
-            message_thread_id=WELCOME_THREAD_ID
-        )
-        bot.reply_to(message, f"Тестовое сообщение отправлено в тему «Чат» (ID {WELCOME_THREAD_ID}).")
-        print(f"[WELCOME TEST] Успех: message_id={sent.message_id}, topic_id={WELCOME_THREAD_ID}")
-    except Exception as exc:
-        bot.reply_to(message, f"Не удалось отправить тест в тему «Чат»: {exc}")
-        print(f"[WELCOME TEST] Ошибка: {exc}")
-
-
 @bot.message_handler(commands=['topicid'])
 def show_topic_id(message):
     topic_id = getattr(message, 'message_thread_id', None)
@@ -2111,6 +2148,189 @@ def show_topic_id(message):
         bot.reply_to(message, "Это сообщение не находится внутри отдельной темы форума.")
     else:
         bot.reply_to(message, f"ID этой темы: {topic_id}")
+
+
+def _tonapi_get_recent_transactions():
+    """Получает последние транзакции кошелька поддержки через TONAPI."""
+    if not TONAPI_KEY:
+        raise RuntimeError("TONAPI_KEY не задан")
+    address = urllib.parse.quote(TON_PAYMENT_WALLET, safe='')
+    url = f"{TONAPI_BASE_URL}/blockchain/accounts/{address}/transactions?limit={TON_MONITOR_LIMIT}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {TONAPI_KEY}",
+            "Accept": "application/json",
+            "User-Agent": "RAPTER-TEAM-TON-Monitor/1.0"
+        },
+        method="GET"
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if isinstance(payload, dict):
+        return payload.get("transactions", []) or []
+    return []
+
+
+def _find_ton_comment(message):
+    """Достаёт текстовый комментарий из разных вариантов структуры TONAPI."""
+    if not isinstance(message, dict):
+        return ""
+    direct = message.get("message") or message.get("comment")
+    if isinstance(direct, str):
+        return direct.strip()
+    keys = ("decoded_body", "message_content", "msg_data", "decoded")
+    for key in keys:
+        value = message.get(key)
+        if isinstance(value, str):
+            if key == "decoded_body":
+                return value.strip()
+        elif isinstance(value, dict):
+            for text_key in ("comment", "text", "message"):
+                text_value = value.get(text_key)
+                if isinstance(text_value, str) and text_value.strip():
+                    return text_value.strip()
+            decoded = value.get("decoded")
+            if isinstance(decoded, dict):
+                for text_key in ("comment", "text", "message"):
+                    text_value = decoded.get(text_key)
+                    if isinstance(text_value, str) and text_value.strip():
+                        return text_value.strip()
+    return ""
+
+
+def _ton_transaction_matches_deal(transaction, deal_code, deal):
+    """Строго сверяет входящее сообщение, memo, сумму и успешность транзакции."""
+    if not isinstance(transaction, dict):
+        return False
+    if transaction.get("success") is False or transaction.get("aborted") is True:
+        return False
+
+    in_msg = transaction.get("in_msg") or {}
+    if not isinstance(in_msg, dict):
+        return False
+    if in_msg.get("bounced") is True:
+        return False
+
+    # История запрашивается у конкретного кошелька поддержки; если API вернул
+    # destination, он должен быть непустым.
+    destination = in_msg.get("destination")
+    if isinstance(destination, dict):
+        destination = destination.get("address") or destination.get("account_address")
+    if destination is not None and not str(destination).strip():
+        return False
+
+    comment = _find_ton_comment(in_msg)
+    if comment != str(deal_code):
+        return False
+
+    try:
+        expected_nano = int(
+            (Decimal(str(deal.get("amount"))) * Decimal("1000000000")).to_integral_value()
+        )
+        received_nano = int(in_msg.get("value", 0))
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+
+    if expected_nano <= 0 or received_nano != expected_nano:
+        return False
+
+    created_at = deal.get("created_at")
+    tx_time = transaction.get("utime")
+    if created_at and tx_time and int(tx_time) < int(created_at):
+        return False
+    return True
+
+
+def ton_payment_monitor():
+    """Фоновая проверка входящих TON по memo-коду только в сделках продавца."""
+    print("[TON] Автопроверка платежей включена.")
+    while True:
+        try:
+            pending = [
+                (code, deal) for code, deal in list(orders.items())
+                if deal.get("ton_monitor_enabled")
+                and deal.get("creator_role", "seller") == "seller"
+                and deal.get("payment_method") == "ton"
+                and deal.get("currency") == "TON"
+                and deal.get("status") == "open"
+            ]
+            if pending:
+                transactions = _tonapi_get_recent_transactions()
+                for deal_code, deal in pending:
+                    matched = next(
+                        (tx for tx in transactions
+                         if _ton_transaction_matches_deal(tx, deal_code, deal)),
+                        None
+                    )
+                    if not matched:
+                        continue
+
+                    # Перепроверяем состояние перед изменением общего словаря.
+                    current = orders.get(deal_code)
+                    if not current or current.get("status") != "open":
+                        continue
+
+                    txid = matched.get("hash")
+                    if not txid:
+                        txid = (matched.get("transaction_id") or {}).get("hash")
+                    current["status"] = "paid"
+                    current["ton_payment_verified"] = True
+                    current["ton_transaction_hash"] = txid or "не предоставлен TONAPI"
+                    current["ton_payment_detected_at"] = int(datetime.now().timestamp())
+                    save_data(orders, ORDERS_FILE)
+
+                    buyer_id = current.get("buyer_id")
+                    seller_id = current.get("seller_id")
+                    amount_text = f"{current.get('amount')} TON"
+                    admin_text = (
+                        f"💎 <b>TON-оплата автоматически обнаружена</b>\\n\\n"
+                        f"Сделка: <code>#{deal_code}</code>\\n"
+                        f"Сумма: <b>{amount_text}</b>\\n"
+                        f"Кошелёк: <code>{TON_PAYMENT_WALLET}</code>\\n"
+                        f"Транзакция: <code>{current['ton_transaction_hash']}</code>\\n\\n"
+                        "TONAPI подтвердил входящий перевод с нужной суммой и memo. "
+                        "Нажмите кнопку ниже, чтобы продолжить обработку сделки."
+                    )
+                    admin_markup = types.InlineKeyboardMarkup(row_width=1)
+                    admin_markup.add(
+                        BlueButton("✅ Подтвердить оплату", callback_data=f"confirm_payment_by_admin_{deal_code}")
+                    )
+                    for admin_id in OWNERS:
+                        try:
+                            bot.send_message(admin_id, admin_text, parse_mode="HTML", reply_markup=admin_markup)
+                        except Exception as exc:
+                            print(f"[TON] Не удалось уведомить владельца {admin_id}: {exc}")
+
+                    if seller_id:
+                        try:
+                            bot.send_message(
+                                seller_id,
+                                f"💎 Оплата {amount_text} по сделке #{deal_code} обнаружена в блокчейне TON. "
+                                "Поддержка получила уведомление; ожидайте дальнейших инструкций."
+                            )
+                        except Exception as exc:
+                            print(f"[TON] Не удалось уведомить продавца {seller_id}: {exc}")
+                    if buyer_id:
+                        try:
+                            bot.send_message(
+                                buyer_id,
+                                f"✅ Перевод {amount_text} по сделке #{deal_code} найден в блокчейне TON. "
+                                "Ожидайте подтверждения поддержки."
+                            )
+                        except Exception as exc:
+                            print(f"[TON] Не удалось уведомить покупателя {buyer_id}: {exc}")
+
+                    log_to_channel(
+                        f"💎 <b>TON-платёж найден автоматически</b>\\n\\n"
+                        f"Сделка: #{deal_code}\\n"
+                        f"Сумма: {amount_text}\\n"
+                        f"Транзакция: <code>{current['ton_transaction_hash']}</code>"
+                    )
+        except Exception as exc:
+            print(f"[TON] Ошибка автоматической проверки: {exc}")
+        time.sleep(TON_MONITOR_INTERVAL)
+
 
 if __name__ == '__main__':
     orders = load_data('orders.json')  # Убедитесь, что orders загружается
@@ -2134,4 +2354,8 @@ if __name__ == '__main__':
         raise
 
     set_bot_commands()
-    bot.infinity_polling(allowed_updates=['message'])
+    if TONAPI_KEY:
+        threading.Thread(target=ton_payment_monitor, name="ton-payment-monitor", daemon=True).start()
+    else:
+        print("[TON] TONAPI_KEY не задан — автоматическая проверка TON отключена.")
+    bot.infinity_polling(allowed_updates=['message', 'callback_query'])
