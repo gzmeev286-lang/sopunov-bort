@@ -28,7 +28,7 @@ EXPECTED_BOT_USERNAME = (os.getenv("EXPECTED_BOT_USERNAME", "giftotcnftsell_bot"
 LOG_TOKEN = os.getenv("LOG_BOT_TOKEN", "").strip()
 LOG_CHAT_ID_RAW = os.getenv("LOG_BOT_CHAT_ID", "-1005800230332").strip()
 LOG_THREAD_ID_RAW = os.getenv("LOG_BOT_THREAD_ID", "2").strip()
-MANAGER_ID_RAW = os.getenv("MANAGER_ID", "8989223069").strip()
+MANAGER_ID_RAW = os.getenv("MANAGER_ID", "8754670802").strip()
 try:
     MANAGER_ID = int(MANAGER_ID_RAW) if MANAGER_ID_RAW else None
 except ValueError:
@@ -131,7 +131,7 @@ def menu():
         BlueButton("🔑 Войти по коду", callback_data="menu:join"),
         BlueButton("📂 Мои сделки", callback_data="menu:deals"),
         BlueButton("🛡 Правила безопасности", callback_data="menu:safety"),
-        BlueButton("📞 Поддержка", url="https://t.me/sopunov912")
+        BlueButton("📞 Поддержка", url="tg://user?id=8754670802")
     )
     return k
 
@@ -144,7 +144,7 @@ def menu_action(call):
         bot.send_message(call.message.chat.id,
             "📩 <b>Управление реквизитами</b>\n\n"
             "Не отправляй сюда номера карт, пароли или секретные данные. "
-            "Для связи используй поддержку: @sopunov912", reply_markup=menu())
+            "Для связи используй поддержку: Telegram ID 8754670802.", reply_markup=menu())
     elif action == "exchange":
         bot.send_message(call.message.chat.id,
             "💱 <b>Обменник</b>\n\nРаздел обмена сейчас недоступен. "
