@@ -2,7 +2,7 @@
 Gift Garant — безопасный демонстрационный Telegram-бот.
 
 Запуск:
-  1. Установите зависимости: pip install pyTelegramBotAPI
+  1. Установите зависимости: pip install -r requirements.txt
   2. Задайте переменную окружения BOT_TOKEN.
   3. Запустите: python main.py
 
@@ -12,6 +12,8 @@ Gift Garant — безопасный демонстрационный Telegram-�
 """
 
 import os
+from pathlib import Path
+
 import telebot
 from telebot import types
 
@@ -22,6 +24,8 @@ if not TOKEN:
     )
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+BASE_DIR = Path(__file__).resolve().parent
+PHOTO_PATH = BASE_DIR / "ava.jpg"
 
 
 def main_menu():
@@ -33,14 +37,26 @@ def main_menu():
 
 @bot.message_handler(commands=["start", "help"])
 def start(message):
-    bot.send_message(
-        message.chat.id,
+    caption = (
         "🎁 <b>Gift Garant — DEMO</b>\n\n"
         "Это демонстрационный бот для просмотра интерфейса.\n"
         "Реальные сделки, платежи, переводы подарков и вывод средств "
-        "<b>не поддерживаются</b>. Не отправляйте подарки или деньги кому-либо.",
-        reply_markup=main_menu(),
+        "<b>не поддерживаются</b>. Не отправляйте подарки или деньги кому-либо."
     )
+    if PHOTO_PATH.is_file():
+        with PHOTO_PATH.open("rb") as photo:
+            bot.send_photo(
+                message.chat.id,
+                photo,
+                caption=caption,
+                reply_markup=main_menu(),
+            )
+    else:
+        bot.send_message(
+            message.chat.id,
+            caption + "\n\n<i>Изображение ava.jpg не найдено.</i>",
+            reply_markup=main_menu(),
+        )
 
 
 @bot.message_handler(func=lambda message: message.text == "📋 Как это работает")
