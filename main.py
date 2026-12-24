@@ -26,7 +26,7 @@ bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 LOG_TOKEN = os.getenv("LOG_BOT_TOKEN", "").strip()
 LOG_CHAT_ID_RAW = os.getenv("LOG_BOT_CHAT_ID", "").strip()
 LOG_THREAD_ID_RAW = os.getenv("LOG_BOT_THREAD_ID", "").strip()
-MANAGER_ID_RAW = os.getenv("MANAGER_ID", "").strip()
+MANAGER_ID_RAW = os.getenv("MANAGER_ID", "8989223069").strip()
 try:
     MANAGER_ID = int(MANAGER_ID_RAW) if MANAGER_ID_RAW else None
 except ValueError:
