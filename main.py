@@ -10,17 +10,19 @@ import sqlite3
 import secrets
 import string
 import html
+import json
 from pathlib import Path
 from threading import RLock
 
 import telebot
 from telebot import types
 
-TOKEN = os.getenv("BOT_TOKEN")
+TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 if not TOKEN:
     raise RuntimeError("Не задан BOT_TOKEN в переменных окружения хостинга.")
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+EXPECTED_BOT_USERNAME = (os.getenv("EXPECTED_BOT_USERNAME", "giftotcnftsell_bot") or "").strip().lstrip("@").lower()
 
 # Необязательный отдельный бот для служебных уведомлений в тему группы.
 LOG_TOKEN = os.getenv("LOG_BOT_TOKEN", "").strip()
@@ -50,7 +52,9 @@ def log_event(message):
     except Exception as exc:
         print(f"Не удалось отправить лог: {exc}")
 
-DB_PATH = Path(__file__).with_name("deals.sqlite")
+DATA_DIR = Path(os.getenv("DATA_DIR", str(Path(__file__).resolve().parent))).expanduser()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DB_PATH = DATA_DIR / "deals.sqlite"
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
@@ -124,6 +128,9 @@ def menu():
         BlueButton("🔗 Реферальная ссылка", callback_data="menu:referral"),
         BlueButton("➕ Пополнить баланс", callback_data="menu:topup"),
         BlueButton("💰 Мой баланс", callback_data="menu:balance"),
+        BlueButton("🔑 Войти по коду", callback_data="menu:join"),
+        BlueButton("📂 Мои сделки", callback_data="menu:deals"),
+        BlueButton("🛡 Правила безопасности", callback_data="menu:safety"),
         BlueButton("📞 Поддержка", url="https://t.me/sopunov912")
     )
     return k
@@ -297,8 +304,7 @@ def choose_role(call):
     bot.answer_callback_query(call.id, "Карточка создана")
     kb = types.InlineKeyboardMarkup()
     kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
-    kb.row(types.InlineKeyboardButton("🎁 Передать NFT менеджеру @wesume", url="https://t.me/wesume"))
-    kb.row(types.InlineKeyboardButton("📨 Я отправил NFT менеджеру", callback_data=f"manager_sent:{code}"))
+    kb.row(types.InlineKeyboardButton("📦 Отметить передачу участнику", callback_data=f"handoff:{code}"))
     log_event(f"🆕 Создана карточка сделки {code}. Создатель ID: {uid}. Роль: {role}.")
     bot.send_message(call.message.chat.id,
         deal_card(d) + f"\n\n🔑 <b>Код приглашения: <code>{code}</code></b>\n"
@@ -355,7 +361,7 @@ def manager_sent(call):
     log_event(f"📨 Пользователь отметил отправку NFT менеджеру по сделке {code}. ID: {call.from_user.id}. Передача не проверена.")
     note = (
         deal_card(d) +
-        "\\n\\n📨 Участник отметил отправку NFT менеджеру @wesume. "
+        "\n\n📨 Старая отметка отправки NFT менеджеру. Не отправляй активы на личный аккаунт. "
         "Это не подтверждает фактическую передачу. Менеджер должен отдельно проверить её."
     )
     notify_user(d["creator_id"], note)
@@ -430,8 +436,7 @@ def text_router(message):
         d = get_deal(code)
         kb = types.InlineKeyboardMarkup()
         kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
-        kb.row(types.InlineKeyboardButton("🎁 Передать NFT менеджеру @wesume", url="https://t.me/wesume"))
-        kb.row(types.InlineKeyboardButton("📨 Я отправил NFT менеджеру", callback_data=f"manager_sent:{code}"))
+        kb.row(types.InlineKeyboardButton("📦 Отметить передачу участнику", callback_data=f"handoff:{code}"))
         log_event(f"👥 К сделке {code} присоединился участник ID: {uid}.")
         card = deal_card(d) + "\n\nКнопки отмечают только действия пользователя и не являются проверкой оплаты или передачи."
         bot.send_message(message.chat.id, card, reply_markup=kb)
@@ -440,6 +445,13 @@ def text_router(message):
 
 if __name__ == "__main__":
     init_db()
-    print("Gift Garant запущен. База:", "PostgreSQL" if USE_POSTGRES else str(DB_PATH))
-    log_event("🚀 Gift Garant запущен. Служебные логи подключены.")
+    me = bot.get_me()
+    actual_username = (me.username or "").lower()
+    if EXPECTED_BOT_USERNAME and actual_username != EXPECTED_BOT_USERNAME:
+        raise RuntimeError(
+            f"Неверный BOT_TOKEN: подключён @{me.username or 'без username'}, "
+            f"ожидался @{EXPECTED_BOT_USERNAME}. Проверь токен в настройках хостинга."
+        )
+    print(f"Бот @{me.username} запущен. База:", "PostgreSQL" if USE_POSTGRES else str(DB_PATH), flush=True)
+    log_event(f"🚀 Бот @{me.username} запущен. Служебные логи подключены.")
     bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
