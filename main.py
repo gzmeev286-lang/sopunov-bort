@@ -21,6 +21,30 @@ if not TOKEN:
     raise RuntimeError("Не задан BOT_TOKEN в переменных окружения хостинга.")
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+
+# Необязательный отдельный бот для служебных уведомлений в тему группы.
+LOG_TOKEN = os.getenv("LOG_BOT_TOKEN", "").strip()
+LOG_CHAT_ID_RAW = os.getenv("LOG_BOT_CHAT_ID", "").strip()
+LOG_THREAD_ID_RAW = os.getenv("LOG_BOT_THREAD_ID", "").strip()
+log_bot = telebot.TeleBot(LOG_TOKEN) if LOG_TOKEN else None
+try:
+    LOG_CHAT_ID = int(LOG_CHAT_ID_RAW) if LOG_CHAT_ID_RAW else None
+    LOG_THREAD_ID = int(LOG_THREAD_ID_RAW) if LOG_THREAD_ID_RAW else None
+except ValueError:
+    LOG_CHAT_ID = None
+    LOG_THREAD_ID = None
+
+def log_event(message):
+    if not log_bot or not LOG_CHAT_ID:
+        return
+    try:
+        kwargs = {}
+        if LOG_THREAD_ID:
+            kwargs["message_thread_id"] = LOG_THREAD_ID
+        log_bot.send_message(LOG_CHAT_ID, message, **kwargs)
+    except Exception as exc:
+        print(f"Не удалось отправить лог: {exc}")
+
 DB_PATH = Path(__file__).with_name("deals.sqlite")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL.startswith("postgres://"):
@@ -123,6 +147,7 @@ def start(message):
         "личные аккаунты, не отправляйте коды входа и самостоятельно "
         "проверяйте каждое действие в Telegram."
     )
+    log_event(f"🔷 Gift Garant: пользователь {message.from_user.id} открыл /start")
     photo = Path(__file__).with_name("ava.jpg")
     if photo.is_file():
         try:
@@ -191,6 +216,7 @@ def choose_role(call):
     kb = types.InlineKeyboardMarkup()
     kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
     kb.row(types.InlineKeyboardButton("🎁 Отметить передачу", callback_data=f"handoff:{code}"))
+    log_event(f"🆕 Создана карточка сделки {code}. Создатель ID: {uid}. Роль: {role}.")
     bot.send_message(call.message.chat.id,
         deal_card(d) + f"\n\n🔑 <b>Код приглашения: <code>{code}</code></b>\n"
         "Отправь этот код второму участнику. Он должен открыть бота и нажать «Войти по коду».",
@@ -208,6 +234,7 @@ def agree(call):
         con.commit()
     d = get_deal(code)
     bot.answer_callback_query(call.id, "Отметка сохранена")
+    log_event(f"✅ Отметка согласия по сделке {code}. Пользователь ID: {call.from_user.id}. Это не проверка оплаты.")
     text = deal_card(d) + "\n\nОба участника могут отметить согласие. Эта отметка не подтверждает оплату."
     notify_user(d["creator_id"], text)
     notify_user(d["partner_id"], text)
@@ -224,6 +251,7 @@ def handoff(call):
         con.commit()
     d = get_deal(code)
     bot.answer_callback_query(call.id, "Статус обновлён")
+    log_event(f"🎁 Отметка передачи по сделке {code}. Пользователь ID: {call.from_user.id}. Передача не проверена ботом.")
     text = deal_card(d) + "\n\n⚠️ Это только отметка пользователя, бот не проверял передачу."
     notify_user(d["creator_id"], text)
     notify_user(d["partner_id"], text)
@@ -273,6 +301,7 @@ def text_router(message):
         kb = types.InlineKeyboardMarkup()
         kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
         kb.row(types.InlineKeyboardButton("🎁 Отметить передачу", callback_data=f"handoff:{code}"))
+        log_event(f"👥 К сделке {code} присоединился участник ID: {uid}.")
         card = deal_card(d) + "\n\nКнопки отмечают только действия пользователя и не являются проверкой оплаты или передачи."
         bot.send_message(message.chat.id, card, reply_markup=kb)
         notify_user(d["creator_id"], "👥 К сделке присоединился второй участник.\n\n" + card, kb)
@@ -281,4 +310,5 @@ def text_router(message):
 if __name__ == "__main__":
     init_db()
     print("Gift Garant запущен. База:", "PostgreSQL" if USE_POSTGRES else str(DB_PATH))
+    log_event("🚀 Gift Garant запущен. Служебные логи подключены.")
     bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
