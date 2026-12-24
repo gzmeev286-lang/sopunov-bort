@@ -111,6 +111,8 @@ def generate_deal_code():
 
 def send_main_menu(chat_id):
     markup = types.InlineKeyboardMarkup(row_width=1)
+    item_manual = GreenButton("📝 Ручная заявка", callback_data='manual_request_start')
+    markup.add(item_manual)
     item1 = GreenButton("📩 Управление реквизитами", callback_data='manage_details')
     item2 = GreenButton("📝 Создать сделку", callback_data='create_deal')
     item3 = GreenButton("💱 Обменник", callback_data='exchange')
@@ -1895,6 +1897,8 @@ def back_to_menu(call):
     user_states.pop(chat_id, None)
 
     markup = types.InlineKeyboardMarkup(row_width=1)
+    item_manual = GreenButton("📝 Ручная заявка", callback_data='manual_request_start')
+    markup.add(item_manual)
     item1 = GreenButton("📩 Управление реквизитами", callback_data='manage_details')
     item2 = GreenButton("📝 Создать сделку", callback_data='create_deal')
     item3 = GreenButton("💱 Обменник", callback_data='exchange')
@@ -1931,6 +1935,99 @@ def back_to_menu(call):
 
     bot.answer_callback_query(call.id)
 
+
+
+# -------------------- Ручные заявки поддержки --------------------
+# Только обращения и статусы. Этот раздел не принимает оплату,
+# реквизиты или NFT и не выполняет переводы.
+manual_requests = load_data("manual_requests.json")
+MANUAL_STATUSES = {"work": "В работе", "waiting": "Ожидает ответа", "closed": "Закрыта"}
+
+@bot.callback_query_handler(func=lambda call: call.data == "manual_request_start")
+def manual_request_start(call):
+    user_states[call.message.chat.id] = "waiting_for_manual_request"
+    bot.answer_callback_query(call.id)
+    bot.send_message(call.message.chat.id, "📝 Опишите, с чем нужна помощь. Не отправляйте пароли, коды входа, платёжные данные или секретные фразы.")
+
+@bot.message_handler(func=lambda message: user_states.get(message.chat.id) == "waiting_for_manual_request")
+def save_manual_request(message):
+    description = (message.text or message.caption or "").strip()
+    if not description:
+        bot.send_message(message.chat.id, "Отправьте текстовое описание заявки.")
+        return
+    if len(description) > 2500:
+        bot.send_message(message.chat.id, "Сократите описание до 2500 символов.")
+        return
+    user_states.pop(message.chat.id, None)
+    request_id = ''.join(random.choices(string.ascii_lowercase + string.digits, k=8))
+    record = {"id": request_id, "user_id": message.from_user.id, "username": message.from_user.username or "", "description": description, "status": "Новая", "created_at": datetime.utcnow().isoformat()}
+    manual_requests[request_id] = record
+    save_data(manual_requests, "manual_requests.json")
+    bot.send_message(message.chat.id, f"✅ Заявка #{request_id} отправлена администратору. Статус: Новая.")
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(
+        types.InlineKeyboardButton("🛠 В работе", callback_data=f"manual_status_work_{request_id}"),
+        types.InlineKeyboardButton("⏳ Ожидает ответа", callback_data=f"manual_status_waiting_{request_id}"),
+        types.InlineKeyboardButton("🔒 Закрыть", callback_data=f"manual_status_closed_{request_id}")
+    )
+    username = f"@{html.escape(record['username'])}" if record["username"] else "не указан"
+    admin_text = f"📝 <b>Новая ручная заявка #{request_id}</b>\nПользователь: {username}\nID: <code>{record['user_id']}</code>\n\n{html.escape(description)}\n\nСтатус: <b>Новая</b>"
+    for admin_id in ADMINS:
+        try:
+            bot.send_message(admin_id, admin_text, parse_mode="HTML", reply_markup=markup)
+        except Exception as exc:
+            print(f"Не удалось отправить ручную заявку админу {admin_id}: {exc}", flush=True)
+    log_to_channel(admin_text)
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("manual_status_"))
+def update_manual_request_status(call):
+    if call.from_user.id not in ADMINS:
+        bot.answer_callback_query(call.id, "Доступ только для администраторов.", show_alert=True)
+        return
+    parts = call.data.split("_", 3)
+    if len(parts) != 4 or parts[2] not in MANUAL_STATUSES:
+        bot.answer_callback_query(call.id, "Некорректная команда.", show_alert=True)
+        return
+    status_key, request_id = parts[2], parts[3]
+    record = manual_requests.get(request_id)
+    if not record:
+        bot.answer_callback_query(call.id, "Заявка не найдена.", show_alert=True)
+        return
+    record["status"] = MANUAL_STATUSES[status_key]
+    record["updated_at"] = datetime.utcnow().isoformat()
+    record["updated_by"] = call.from_user.id
+    save_data(manual_requests, "manual_requests.json")
+    bot.edit_message_reply_markup(chat_id=call.message.chat.id, message_id=call.message.message_id, reply_markup=None)
+    bot.send_message(call.message.chat.id, f"Статус заявки #{request_id}: {record['status']}.")
+    try:
+        bot.send_message(int(record["user_id"]), f"ℹ️ Статус вашей заявки #{request_id}: {record['status']}.")
+    except Exception as exc:
+        print(f"Не удалось уведомить пользователя по заявке {request_id}: {exc}", flush=True)
+    bot.answer_callback_query(call.id, "Статус обновлён.")
+    log_to_channel(f"📝 Заявка #{request_id}: статус изменён на <b>{html.escape(record['status'])}</b> администратором <code>{call.from_user.id}</code>.")
+
+@bot.message_handler(commands=["my_requests"])
+def my_manual_requests(message):
+    own = [r for r in manual_requests.values() if r.get("user_id") == message.from_user.id]
+    if not own:
+        bot.send_message(message.chat.id, "У вас пока нет ручных заявок.")
+        return
+    lines = [f"#{r['id']} — {r.get('status', 'Новая')}" for r in sorted(own, key=lambda x: x.get("created_at", ""), reverse=True)[:20]]
+    bot.send_message(message.chat.id, "📋 <b>Ваши заявки:</b>\n" + "\n".join(lines), parse_mode="HTML")
+
+@bot.message_handler(commands=["manual_requests"])
+def admin_manual_requests(message):
+    if message.from_user.id not in ADMINS:
+        bot.send_message(message.chat.id, "Доступ только для администраторов.")
+        return
+    recent = sorted(manual_requests.values(), key=lambda x: x.get("created_at", ""), reverse=True)[:20]
+    if not recent:
+        bot.send_message(message.chat.id, "Ручных заявок пока нет.")
+        return
+    lines = [f"#{r['id']} — {html.escape(r.get('status', 'Новая'))} — ID <code>{r.get('user_id')}</code>" for r in recent]
+    bot.send_message(message.chat.id, "📝 <b>Последние заявки:</b>\n" + "\n".join(lines), parse_mode="HTML")
+
+# -------------------- конец ручных заявок --------------------
 
 def set_bot_commands():
     default_commands = [
