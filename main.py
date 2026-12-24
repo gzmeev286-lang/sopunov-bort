@@ -105,14 +105,15 @@ def init_db():
         con.commit()
 
 def menu():
-    k = types.InlineKeyboardMarkup(row_width=2)
-    k.row(
-        types.InlineKeyboardButton("🔷 Создать сделку", callback_data="menu:create"),
-        types.InlineKeyboardButton("🔑 Войти по коду", callback_data="menu:join")
-    )
-    k.row(
-        types.InlineKeyboardButton("📂 Мои сделки", callback_data="menu:deals"),
-        types.InlineKeyboardButton("🛡 Безопасность", callback_data="menu:safety")
+    k = types.InlineKeyboardMarkup(row_width=1)
+    k.add(
+        types.InlineKeyboardButton("📩 Управление реквизитами", callback_data="menu:details"),
+        types.InlineKeyboardButton("📝 Создать сделку", callback_data="menu:create"),
+        types.InlineKeyboardButton("💱 Обменник", callback_data="menu:exchange"),
+        types.InlineKeyboardButton("🔗 Реферальная ссылка", callback_data="menu:referral"),
+        types.InlineKeyboardButton("➕ Пополнить баланс", callback_data="menu:topup"),
+        types.InlineKeyboardButton("💰 Мой баланс", callback_data="menu:balance"),
+        types.InlineKeyboardButton("📞 Поддержка", url="https://t.me/sopunov912")
     )
     return k
 
@@ -121,7 +122,31 @@ def menu_action(call):
     action = call.data.split(":", 1)[1]
     uid = call.from_user.id
     bot.answer_callback_query(call.id)
-    if action == "create":
+    if action == "details":
+        bot.send_message(call.message.chat.id,
+            "📩 <b>Управление реквизитами</b>\n\n"
+            "Не отправляй сюда номера карт, пароли или секретные данные. "
+            "Для связи используй поддержку: @sopunov912", reply_markup=menu())
+    elif action == "exchange":
+        bot.send_message(call.message.chat.id,
+            "💱 <b>Обменник</b>\n\nРаздел обмена сейчас недоступен. "
+            "Бот не проводит обмен и не принимает средства.", reply_markup=menu())
+    elif action == "referral":
+        me = bot.get_me()
+        link = f"https://t.me/{me.username}?start=ref_{uid}"
+        bot.send_message(call.message.chat.id,
+            f"🔗 <b>Ваша ссылка:</b>\n<code>{link}</code>", reply_markup=menu())
+    elif action == "topup":
+        bot.send_message(call.message.chat.id,
+            "➕ <b>Пополнение баланса</b>\n\n"
+            "Пополнение и реальные денежные балансы в этой версии не поддерживаются.",
+            reply_markup=menu())
+    elif action == "balance":
+        bot.send_message(call.message.chat.id,
+            "💰 <b>Мой баланс</b>\n\n"
+            "В этой версии нет денежного баланса и учёта реальных средств.",
+            reply_markup=menu())
+    elif action == "create":
         user_states[uid] = {"step": "item"}
         bot.send_message(call.message.chat.id,
             "🔷 <b>Создание сделки</b>\n\n"
@@ -186,12 +211,13 @@ def deal_card(d):
 @bot.message_handler(commands=["start", "help"])
 def start(message):
     text = (
-        "🔷 <b>GIFT GARANT</b> 💠\n\n"
-        "<b>P2P-сделки с Telegram-подарками</b>\n"
-        "Создавай карточку сделки, приглашай второго участника и отмечай этапы.\n\n"
-        "⚠️ Бот не является эскроу-сервисом: не принимайте переводы на "
-        "личные аккаунты, не отправляйте коды входа и самостоятельно "
-        "проверяйте каждое действие в Telegram."
+        "<b>Добро пожаловать в Gift Garant – P2P-сделки</b>\n\n"
+        "<b>💼 Покупайте и продавайте Telegram-подарки</b>\n"
+        "Создавайте сделки, приглашайте второго участника и отмечайте этапы.\n\n"
+        "🔹 Управление реквизитами\n"
+        "🔹 Реферальная система\n\n"
+        "⚠️ Бот координирует участников, но не хранит деньги и не проверяет оплату. "
+        "Передачу NFT выполняйте через Telegram и проверяйте самостоятельно."
     )
     log_event(f"🔷 Gift Garant: пользователь {message.from_user.id} открыл /start")
     photo = Path(__file__).with_name("ava.jpg")
