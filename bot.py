@@ -2031,11 +2031,13 @@ def admin_manual_requests(message):
 
 def set_bot_commands():
     default_commands = [
-        BotCommand("start", "Запустить бота")
+        BotCommand("start", "Запустить бота"),
+        BotCommand("my_requests", "Мои ручные заявки")
     ]
 
     admin_commands = [
         BotCommand("start", "Запустить бота"),
+        BotCommand("manual_requests", "Список ручных заявок"),
         BotCommand("buy", "Инициировать оплату сделки (для админов)"),
         BotCommand("info_deal", "Получить информацию о сделке (для админов)"),
         BotCommand("set_my_deals", "Установить количество успешных сделок (для админов)"),
