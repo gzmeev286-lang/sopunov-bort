@@ -14,6 +14,7 @@ import time
 import urllib.request
 import urllib.error
 import urllib.parse
+from pathlib import Path
 
 
 class GreenButton(types.InlineKeyboardButton):
@@ -27,16 +28,42 @@ class GreenButton(types.InlineKeyboardButton):
         import json as _json
         return _json.dumps(self.to_dict())
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 if not BOT_TOKEN:
-    raise SystemExit("Не задан BOT_TOKEN. В PowerShell выполните: $env:BOT_TOKEN=\"НОВЫЙ_ТОКЕН_ОТ_BOTFATHER\"")
+    raise SystemExit("Не задан BOT_TOKEN в переменных окружения хостинга.")
 
 bot = telebot.TeleBot(BOT_TOKEN)
-OWNERS = [8754670802]
-ADMINS = OWNERS.copy()
-LOG_CHANNEL_ID =-1005944543805
+EXPECTED_BOT_USERNAME = (os.getenv("EXPECTED_BOT_USERNAME", "giftotcnftsell_bot") or "").strip().lstrip("@").lower()
 
-topups = load_data('topups.json') if 'load_data' in globals() else {}
+DATA_DIR = Path(os.getenv("DATA_DIR") or Path(__file__).resolve().parent).expanduser()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+def parse_ids(raw_value, variable_name):
+    result = []
+    for part in raw_value.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            value = int(part)
+        except ValueError as exc:
+            raise RuntimeError(f"{variable_name} должен содержать Telegram ID через запятую.") from exc
+        if value <= 0:
+            raise RuntimeError(f"{variable_name}: Telegram ID должен быть положительным.")
+        if value not in result:
+            result.append(value)
+    return result
+
+OWNERS = parse_ids(os.getenv("OWNER_IDS", "8754670802"), "OWNER_IDS")
+if not OWNERS:
+    raise RuntimeError("Укажи хотя бы один Telegram ID в OWNER_IDS.")
+ADMINS = OWNERS.copy()
+
+LOG_CHANNEL_ID = int(os.getenv("LOG_BOT_CHAT_ID", "-1005800230332"))
+LOG_THREAD_ID_RAW = (os.getenv("LOG_BOT_THREAD_ID", "2") or "").strip()
+LOG_THREAD_ID = int(LOG_THREAD_ID_RAW) if LOG_THREAD_ID_RAW else None
+LOG_BOT_TOKEN = (os.getenv("LOG_BOT_TOKEN") or "").strip()
+log_bot = telebot.TeleBot(LOG_BOT_TOKEN) if LOG_BOT_TOKEN else bot
 
 log_message_ids = {}
 user_states = {}
@@ -46,28 +73,38 @@ referral_data = {}
 deal_creation_messages = {}
 deal_message_id = {}
 
+def data_file(filename):
+    path = (DATA_DIR / filename).resolve()
+    root = DATA_DIR.resolve()
+    if path != root and root not in path.parents:
+        raise ValueError("Недопустимый путь к файлу данных.")
+    return path
+
 def load_data(filename):
+    path = data_file(filename)
     try:
-        with open(filename, 'r') as f:
+        with path.open('r', encoding='utf-8') as f:
             return json.load(f)
     except FileNotFoundError:
         return {}
 
 def save_data(data, filename):
-    with open(filename, 'w') as f:
-        json.dump(data, f, indent=4)
-        print(f"Сохранено в {filename}: {data}")
+    path = data_file(filename)
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open('w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temporary, path)
+    print(f"Сохранён файл данных: {path.name}", flush=True)
 
 data = load_data('data.json')
 orders = load_data('orders.json')
 topups = load_data('topups.json')
 referral_data = load_data('referrals.json')
-try:
-    with open('admins.json', 'r') as f:
-        loaded_admins = json.load(f)
-        ADMINS.extend([admin for admin in loaded_admins if admin not in OWNERS])
-except FileNotFoundError:
-    pass
+loaded_admins = load_data('admins.json')
+if isinstance(loaded_admins, list):
+    ADMINS.extend(int(admin) for admin in loaded_admins if int(admin) not in ADMINS)
 
 def generate_deal_code():
     return ''.join(random.choices(string.ascii_lowercase + string.digits, k=10))
@@ -99,11 +136,17 @@ def send_main_menu(chat_id):
         
 def log_to_channel(message):
     try:
-        bot.send_message(LOG_CHANNEL_ID, message, parse_mode='HTML')
-    except telebot.apihelper.ApiTelegramException as e:
-        print(f"Ошибка отправки в лог-канал: {e}")
-        with open('error_log.txt', 'a', encoding='utf-8') as f:
-            f.write(f"{datetime.now()}: {message}\n")
+        kwargs = {"parse_mode": "HTML"}
+        if LOG_THREAD_ID:
+            kwargs["message_thread_id"] = LOG_THREAD_ID
+        log_bot.send_message(LOG_CHANNEL_ID, message, **kwargs)
+    except Exception as exc:
+        print(f"Ошибка отправки в лог-канал: {exc}", flush=True)
+        try:
+            with (DATA_DIR / "error_log.txt").open('a', encoding='utf-8') as f:
+                f.write(f"{datetime.now()}: {exc}\n")
+        except OSError as file_exc:
+            print(f"Не удалось сохранить ошибку логирования: {file_exc}", flush=True)
 def admin_only(handler):
     @wraps(handler)
     def wrapped(update):
@@ -617,23 +660,20 @@ def confirm_payment_by_admin(call):
             admin_username = "Недоступно"
             buyer_username = "Недоступно"
 
-        # Инструкция продавцу: передача коллекционного подарка в Telegram-профиль менеджера.
         seller_message = (
-            f"✅ Оплата подтверждена для сделки {deal_code}.\n\n"
+            f"✅ Администратор вручную отметил оплату по сделке {deal_code}.\n\n"
             f"<b>Сумма:</b> <code>{deal['amount']} {deal['currency']}</code>\n"
             f"<b>Описание:</b> <code>{html.escape(str(deal['description']))}</code>\n\n"
-            "🎁 <b>Передайте коллекционный подарок в Telegram-профиль:</b>\n"
-            "Получатель: <b>@wesume</b>\n\n"
-            "Откройте профиль получателя кнопкой ниже и выполните передачу подарка через интерфейс Telegram.\n\n"
-            "⚠️ <b>Важно:</b> проверьте имя получателя перед передачей. Передача необратима.\n"
-            "Нажатие кнопки подтверждения не доказывает получение: менеджер должен проверить подарок в профиле @wesume вручную.\n\n"
+            f"🎁 <b>Передайте подарок непосредственно покупателю:</b> @{buyer_username}\n"
+            "Сверьте профиль получателя с данными покупателя в карточке сделки.\n\n"
+            "⚠️ Передача подарка необратима. Не отправляйте активы на личный аккаунт посредника. "
+            "Бот не выполняет передачу и не может проверить её автоматически.\n\n"
             "<b>После передачи нажмите «Я передал подарок».</b>"
         )
 
         markup = types.InlineKeyboardMarkup(row_width=1)
-        item_profile = types.InlineKeyboardButton("👤 Открыть профиль @wesume", url="https://t.me/wesume")
         item_confirm_send = GreenButton("✅ Я передал подарок", callback_data=f"confirm_send_{deal_code}")
-        markup.add(item_profile, item_confirm_send)
+        markup.add(item_confirm_send)
         item_support_pls = types.InlineKeyboardButton("🆘 Тех. Поддержка", url="https://t.me/sopunov912")
         markup.add(item_support_pls)
 
@@ -663,12 +703,12 @@ def confirm_payment_by_admin(call):
 🔷 <b>Оплату подтвердил:</b> @{admin_username} ({call.from_user.id})
 """
             try:
-                bot.edit_message_text(chat_id=LOG_CHANNEL_ID, message_id=log_message_ids[deal_code],
+                log_bot.edit_message_text(chat_id=LOG_CHANNEL_ID, message_id=log_message_ids[deal_code],
                                       text=updated_log_message, parse_mode='HTML')
             except telebot.apihelper.ApiTelegramException as e:
                 print(f"Не удалось отредактировать сообщение в логе: {e}")
                 # Если не удалось отредактировать, можно отправить новое сообщение
-                bot.send_message(LOG_CHANNEL_ID, updated_log_message, parse_mode='HTML')
+                log_bot.send_message(LOG_CHANNEL_ID, updated_log_message, parse_mode='HTML', message_thread_id=LOG_THREAD_ID)
     else:
         bot.send_message(chat_id, f"Сделка #{deal_code} не найдена. Возможно, она была удалена или не сохранена.")
 @bot.callback_query_handler(func=lambda call: call.data.startswith('confirm_payment_by_seller_'))
@@ -754,24 +794,20 @@ def confirm_send(call):
         markup_seller.add(item_support)
         bot.send_message(chat_id, seller_message, reply_markup=markup_seller, parse_mode='HTML')
 
-        # Запрашиваем ручную проверку у владельца аккаунта-получателя.
-        admin_message = (
-            f"🎁 Продавец заявил о передаче Telegram-подарка для сделки <b>#{deal_code}</b>.\\n"
-            "Проверьте вкладку «Подарки» профиля @wesume.\\n"
-            "Подтверждайте получение только если подарок действительно появился в профиле."
-        )
-        markup_manager = types.InlineKeyboardMarkup(row_width=1)
-        item_confirm_receive = GreenButton("✅ Подарок получен в @wesume", callback_data=f"confirm_receive_{deal_code}")
-        markup_manager.add(item_confirm_receive)
-        sent_to_manager = False
-        for owner_id in OWNERS:
-            try:
-                bot.send_message(owner_id, admin_message, reply_markup=markup_manager, parse_mode='HTML')
-                sent_to_manager = True
-            except telebot.apihelper.ApiTelegramException as exc:
-                print(f"Не удалось отправить запрос проверки менеджеру {owner_id}: {exc}")
-        if not sent_to_manager:
-            log_to_channel(admin_message)
+        buyer_id = deal.get('buyer_id')
+        if buyer_id:
+            receipt_markup = types.InlineKeyboardMarkup(row_width=1)
+            receipt_markup.add(
+                GreenButton("✅ Я получил подарок", callback_data=f"confirm_receive_{deal_code}")
+            )
+            bot.send_message(
+                buyer_id,
+                f"📦 Продавец отметил отправку подарка по сделке <b>#{deal_code}</b>.\n"
+                "Проверьте свой Telegram-профиль. Если подарок действительно получен, подтвердите получение кнопкой ниже.\n"
+                "Если подарок не пришёл, не подтверждайте получение и обратитесь в поддержку.",
+                reply_markup=receipt_markup,
+                parse_mode='HTML'
+            )
 
         try:
             bot.delete_message(chat_id, call.message.message_id)
@@ -794,16 +830,15 @@ def confirm_receive(call):
     chat_id = call.message.chat.id
     deal_code = call.data.split('_')[2]
     if deal_code and deal_code in orders:
-        manager_id = call.from_user.id
-        if manager_id not in OWNERS:
-            bot.answer_callback_query(call.id, 'Подтвердить получение может только менеджер @wesume.', show_alert=True)
-            return
-        if orders[deal_code].get('status') != 'sent_payment':
-            bot.answer_callback_query(call.id, 'Продавец ещё не подтвердил передачу подарка.', show_alert=True)
-            return
         deal = orders[deal_code]
         seller_id = deal['seller_id']
         buyer_id = deal.get('buyer_id')
+        if not buyer_id or call.from_user.id != int(buyer_id):
+            bot.answer_callback_query(call.id, 'Подтвердить получение может только покупатель этой сделки.', show_alert=True)
+            return
+        if deal.get('status') != 'sent_payment':
+            bot.answer_callback_query(call.id, 'Продавец ещё не отметил передачу подарка.', show_alert=True)
+            return
 
         if str(seller_id) not in data:
             data[str(seller_id)] = {'successful_deals': 0}
@@ -839,11 +874,9 @@ def confirm_receive(call):
         del orders[deal_code]
         save_data(orders, 'orders.json')
 
-        # Уведомления участникам после ручной проверки менеджером.
-        bot.send_message(chat_id, f"✅ Получение подарка в @wesume подтверждено для сделки <b>#{deal_code}</b>. Сделка завершена.", parse_mode='HTML')
-        if buyer_id:
-            bot.send_message(buyer_id, f"✅ Подарок по сделке <b>#{deal_code}</b> проверен в профиле @wesume. Сделка завершена.", parse_mode='HTML')
-        seller_message = f"✅ Сделка <b>#{deal_code}</b> успешно завершена!\\nМенеджер подтвердил получение подарка в профиле @wesume."
+        # Завершение основано на подтверждении покупателя, а не менеджера.
+        bot.send_message(chat_id, f"✅ Вы подтвердили получение подарка по сделке <b>#{deal_code}</b>. Сделка завершена.", parse_mode='HTML')
+        seller_message = f"✅ Покупатель подтвердил получение подарка по сделке <b>#{deal_code}</b>. Сделка завершена."
         bot.send_message(seller_id, seller_message, parse_mode='HTML')
 
         try:
@@ -1208,7 +1241,7 @@ def process_deal_description(message):
             'description': description,
             'currency': current_user['currency'],
             'payment_method': current_user['payment_method'],
-            'gift_recipient': '@wesume',
+            'gift_recipient': 'buyer',
             'gift_type': 'telegram_collectible',
             'status': 'open'
         }
@@ -1224,7 +1257,7 @@ def process_deal_description(message):
             "✅ <b>Сделка успешно создана!</b>\n\n"
             f"💰 Сумма: {safe_amount} {safe_currency}\n"
             f"📜 Описание: {safe_description}\n"
-            "🎁 Получатель Telegram-подарка: <b>@wesume</b>\n"
+            "🎁 Получатель Telegram-подарка: <b>покупатель сделки</b>\n"
             f"🔗 Ссылка для покупателя: {deal_link}"
         )
         markup = types.InlineKeyboardMarkup(row_width=1)
@@ -1258,7 +1291,7 @@ def process_deal_description(message):
 🛠 Создана новая сделка:
 
 🔷 Продавец: @{seller_username}
-🔷 Получатель Telegram-подарка: @wesume
+🔷 Получатель Telegram-подарка: покупатель сделки
 🔷 Сумма: {deal_amount} {currency}
 🔷 Описание: {html.escape(str(description))}
 🔷 Реквизиты: {seller_requisites}
@@ -1331,7 +1364,7 @@ def handle_deal_start(message, deal_code, user_id):
 🔷 <b>Сделка:</b> #{deal_code}
 🔷 <b>Продавец:</b> @{seller_username} ({seller_id})
 """
-        sent_log_message = bot.send_message(LOG_CHANNEL_ID, log_message, parse_mode='HTML')
+        sent_log_message = log_bot.send_message(LOG_CHANNEL_ID, log_message, parse_mode='HTML', message_thread_id=LOG_THREAD_ID)
         log_message_ids[deal_code] = sent_log_message.message_id  # Сохраняем ID сообщения
 
         # Отправляем информацию о сделке покупателю
@@ -1703,7 +1736,7 @@ def show_balance(call):
         f"💰 <b>Ваш баланс</b>\n\n"
         f"💎 TON: <code>{format(ton_balance, 'f')}</code>\n"
         f"⭐ Stars: <code>{format(stars_balance, 'f')}</code>\n\n"
-        "<i>Баланс используется только внутри бота. Реальные переводы и вывод недоступны.</i>",
+        "<i>Это внутренние записи бота, не кошелёк TON/Stars. Депозит, вывод и реальные переводы не поддерживаются.</i>",
         chat_id=call.message.chat.id, message_id=call.message.message_id,
         parse_mode='HTML', reply_markup=markup
     )
@@ -1719,9 +1752,9 @@ def topup_balance_start(call):
         GreenButton("🔙 Назад", callback_data='show_balance')
     )
     bot.edit_message_text(
-        "➕ <b>Получение единиц</b>\n\n"
+        "➕ <b>Внутренние единицы учёта</b>\n\n"
         "Выберите валюту. Запрос будет отправлен администраторам на ручное начисление.\n"
-        "Ручное начисление произойдет в течение 1 часа.",
+        "Администратор может вручную изменить только внутреннюю запись. Это не подтверждает реальный депозит.",
         chat_id=call.message.chat.id, message_id=call.message.message_id,
         parse_mode='HTML', reply_markup=markup
     )
@@ -1739,7 +1772,7 @@ def choose_virtual_topup_currency(call):
     example = '2.5' if currency == 'TON' else '100'
     bot.edit_message_text(
         f"Введите количество {currency}, например <code>{example}</code>.\n\n"
-        "<i>Это запрос на начисление реальных единиц TON.</i>",
+        "<i>Это только внутренние единицы учёта бота, не депозит TON/Stars и не реальные средства.</i>",
         chat_id=chat_id, message_id=call.message.message_id,
         parse_mode='HTML', reply_markup=markup
     )
@@ -1946,8 +1979,18 @@ def set_bot_commands():
 
 
 if __name__ == '__main__':
-    orders = load_data('orders.json')  # Убедитесь, что orders загружается
+    me = bot.get_me()
+    actual_username = (me.username or "").lower()
+    if EXPECTED_BOT_USERNAME and actual_username != EXPECTED_BOT_USERNAME:
+        raise RuntimeError(
+            f"Неверный BOT_TOKEN: подключён @{me.username or 'без username'}, "
+            f"ожидался @{EXPECTED_BOT_USERNAME}. Проверь токен в настройках хостинга."
+        )
+    orders = load_data('orders.json')
     set_bot_commands()
-    # TON-кошелёк больше не используется как получатель подарков.
-    # Передача в Telegram-профиль подтверждается менеджером вручную.
-    bot.infinity_polling()
+    print(
+        f"Старый бот @{me.username} запущен. Файлы данных: {DATA_DIR}. "
+        f"Логи: {LOG_CHANNEL_ID}, тема: {LOG_THREAD_ID}.",
+        flush=True
+    )
+    bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
