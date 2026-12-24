@@ -26,8 +26,8 @@ EXPECTED_BOT_USERNAME = (os.getenv("EXPECTED_BOT_USERNAME", "giftotcnftsell_bot"
 
 # Необязательный отдельный бот для служебных уведомлений в тему группы.
 LOG_TOKEN = os.getenv("LOG_BOT_TOKEN", "").strip()
-LOG_CHAT_ID_RAW = os.getenv("LOG_BOT_CHAT_ID", "").strip()
-LOG_THREAD_ID_RAW = os.getenv("LOG_BOT_THREAD_ID", "").strip()
+LOG_CHAT_ID_RAW = os.getenv("LOG_BOT_CHAT_ID", "-1005800230332").strip()
+LOG_THREAD_ID_RAW = os.getenv("LOG_BOT_THREAD_ID", "2").strip()
 MANAGER_ID_RAW = os.getenv("MANAGER_ID", "8989223069").strip()
 try:
     MANAGER_ID = int(MANAGER_ID_RAW) if MANAGER_ID_RAW else None
