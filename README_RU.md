@@ -1,4 +1,4 @@
-# @giftotcnft_bot — запуск бота
+# @giftotcnftsell_bot — запуск бота
 
 Проект запускается как фоновый Python Worker из ветки `main`.
 
