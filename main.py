@@ -100,10 +100,51 @@ def init_db():
         con.commit()
 
 def menu():
-    k = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    k.row("➕ Создать сделку", "🔑 Войти по коду")
-    k.row("📂 Мои сделки", "🛡 Безопасность")
+    k = types.InlineKeyboardMarkup(row_width=2)
+    k.row(
+        types.InlineKeyboardButton("🔷 Создать сделку", callback_data="menu:create"),
+        types.InlineKeyboardButton("🔑 Войти по коду", callback_data="menu:join")
+    )
+    k.row(
+        types.InlineKeyboardButton("📂 Мои сделки", callback_data="menu:deals"),
+        types.InlineKeyboardButton("🛡 Безопасность", callback_data="menu:safety")
+    )
     return k
+
+@bot.callback_query_handler(func=lambda c: c.data.startswith("menu:"))
+def menu_action(call):
+    action = call.data.split(":", 1)[1]
+    uid = call.from_user.id
+    bot.answer_callback_query(call.id)
+    if action == "create":
+        user_states[uid] = {"step": "item"}
+        bot.send_message(call.message.chat.id,
+            "🔷 <b>Создание сделки</b>\n\n"
+            "Напиши, какой подарок или предмет обсуждается. "
+            "Не указывай пароли, коды и платёжные данные.")
+    elif action == "join":
+        user_states[uid] = {"step": "join_code"}
+        bot.send_message(call.message.chat.id, "🔑 <b>Вход по коду</b>\n\nОтправь 8-значный код приглашения.")
+    elif action == "deals":
+        with db_lock, db() as con:
+            rows = con.execute(
+                "SELECT * FROM deals WHERE creator_id=? OR partner_id=? ORDER BY created_at DESC LIMIT 10",
+                (uid, uid)
+            ).fetchall()
+        if not rows:
+            bot.send_message(call.message.chat.id, "📂 У тебя пока нет сделок.", reply_markup=menu())
+        else:
+            for d in rows:
+                bot.send_message(call.message.chat.id, deal_card(d), reply_markup=menu())
+    elif action == "safety":
+        bot.send_message(call.message.chat.id,
+            "🛡 <b>Правила безопасности</b>\n"
+            "• Не отправляй подарки или деньги на личные аккаунты посредников.\n"
+            "• Не сообщай коды входа, пароли и облачные пароли.\n"
+            "• Проверяй профиль второго участника самостоятельно.\n"
+            "• Передачу подарка подтверждай только официальным интерфейсом Telegram.\n"
+            "• Статус в боте не доказывает факт оплаты или получения NFT.",
+            reply_markup=menu())
 
 def display_name(user):
     return user.username and "@" + user.username or (user.first_name or "Участник")
@@ -141,8 +182,8 @@ def deal_card(d):
 def start(message):
     text = (
         "🔷 <b>GIFT GARANT</b> 💠\n\n"
-        "Бот помогает создать карточку сделки, пригласить второго участника "
-        "и отслеживать этапы.\n\n"
+        "<b>P2P-сделки с Telegram-подарками</b>\n"
+        "Создавай карточку сделки, приглашай второго участника и отмечай этапы.\n\n"
         "⚠️ Бот не является эскроу-сервисом: не принимайте переводы на "
         "личные аккаунты, не отправляйте коды входа и самостоятельно "
         "проверяйте каждое действие в Telegram."
