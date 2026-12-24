@@ -1,114 +1,251 @@
+"""Gift Garant — бот координации сделок без хранения денег и NFT.
+
+BOT_TOKEN обязателен. Данные сделок хранятся в SQLite-файле deals.sqlite.
+Бот не принимает платежи, не подтверждает оплату и не может сам переместить
+подарок из Telegram-профиля. Передача выполняется владельцами самостоятельно
+через официальные функции Telegram.
 """
-Gift Garant — безопасный демонстрационный Telegram-бот.
-
-Запуск:
-  1. Установите зависимости: pip install -r requirements.txt
-  2. Задайте переменную окружения BOT_TOKEN.
-  3. Запустите: python main.py
-
-В этой демонстрационной версии отключены реальные сделки, переводы подарков,
-пополнения, вывод средств и денежные балансы. Бот не просит отправлять подарки
-на аккаунт менеджера.
-"""
-
 import os
+import sqlite3
+import secrets
+import string
+import html
 from pathlib import Path
+from threading import RLock
 
 import telebot
 from telebot import types
 
 TOKEN = os.getenv("BOT_TOKEN")
 if not TOKEN:
-    raise RuntimeError(
-        "Не задан BOT_TOKEN. Добавьте токен в переменные окружения хостинга."
-    )
+    raise RuntimeError("Не задан BOT_TOKEN в переменных окружения хостинга.")
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
-BASE_DIR = Path(__file__).resolve().parent
-PHOTO_PATH = BASE_DIR / "ava.jpg"
+DB_PATH = Path(__file__).with_name("deals.sqlite")
+db_lock = RLock()
+user_states = {}
 
+def db():
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.row_factory = sqlite3.Row
+    return conn
 
-def main_menu():
-    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    keyboard.row("📋 Как это работает", "🛡 Правила безопасности")
-    keyboard.row("ℹ️ О проекте", "🆘 Поддержка")
-    return keyboard
+def init_db():
+    with db_lock, db() as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS deals (
+            code TEXT PRIMARY KEY,
+            creator_id INTEGER NOT NULL,
+            creator_name TEXT NOT NULL,
+            creator_role TEXT NOT NULL,
+            partner_id INTEGER,
+            partner_name TEXT,
+            item TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        con.commit()
 
+def menu():
+    k = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    k.row("➕ Создать сделку", "🔑 Войти по коду")
+    k.row("📂 Мои сделки", "🛡 Безопасность")
+    return k
+
+def display_name(user):
+    return user.username and "@" + user.username or (user.first_name or "Участник")
+
+def make_code():
+    alphabet = string.ascii_uppercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(8))
+
+def get_deal(code):
+    with db_lock, db() as con:
+        return con.execute("SELECT * FROM deals WHERE code=?", (code.upper(),)).fetchone()
+
+def notify_user(uid, text, markup=None):
+    if uid:
+        try:
+            bot.send_message(uid, text, reply_markup=markup)
+        except Exception as exc:
+            print(f"Не удалось отправить уведомление {uid}: {exc}")
+
+def deal_card(d):
+    creator_role = "Покупатель" if d["creator_role"] == "buyer" else "Продавец"
+    partner_role = "Покупатель" if d["creator_role"] == "seller" else "Продавец"
+    partner = html.escape(d["partner_name"] or "Ожидает участника")
+    return (
+        f"🔷 <b>Сделка {html.escape(d['code'])}</b>\n"
+        f"📦 Предмет: {html.escape(d['item'])}\n"
+        f"👤 Создатель: {html.escape(d['creator_name'])} ({creator_role})\n"
+        f"👥 Второй участник: {partner} ({partner_role})\n"
+        f"📌 Статус: <b>{html.escape(d['status'])}</b>\n\n"
+        "Важно: бот только фиксирует договорённости и статусы. "
+        "Он не хранит деньги, не проверяет оплату и не передаёт NFT."
+    )
 
 @bot.message_handler(commands=["start", "help"])
 def start(message):
-    caption = (
-        "🎁 <b>Gift Garant — DEMO</b>\n\n"
-        "Это демонстрационный бот для просмотра интерфейса.\n"
-        "Реальные сделки, платежи, переводы подарков и вывод средств "
-        "<b>не поддерживаются</b>. Не отправляйте подарки или деньги кому-либо."
+    text = (
+        "🔷 <b>GIFT GARANT</b> 💠\n\n"
+        "Бот помогает создать карточку сделки, пригласить второго участника "
+        "и отслеживать этапы.\n\n"
+        "⚠️ Бот не является эскроу-сервисом: не принимайте переводы на "
+        "личные аккаунты, не отправляйте коды входа и самостоятельно "
+        "проверяйте каждое действие в Telegram."
     )
-    if PHOTO_PATH.is_file():
-        with PHOTO_PATH.open("rb") as photo:
-            bot.send_photo(
-                message.chat.id,
-                photo,
-                caption=caption,
-                reply_markup=main_menu(),
-            )
-    else:
-        bot.send_message(
-            message.chat.id,
-            caption + "\n\n<i>Изображение ava.jpg не найдено.</i>",
-            reply_markup=main_menu(),
-        )
+    photo = Path(__file__).with_name("ava.jpg")
+    if photo.is_file():
+        try:
+            with photo.open("rb") as f:
+                bot.send_photo(message.chat.id, f, caption=text, reply_markup=menu())
+            return
+        except Exception as exc:
+            print("Фото не отправлено:", exc)
+    bot.send_message(message.chat.id, text, reply_markup=menu())
 
+@bot.message_handler(func=lambda m: m.text == "➕ Создать сделку")
+def create_start(message):
+    user_states[message.from_user.id] = {"step": "item"}
+    bot.send_message(message.chat.id, "Напиши, какой подарок или предмет обсуждается. Не указывай пароли, коды и платёжные данные.")
 
-@bot.message_handler(func=lambda message: message.text == "📋 Как это работает")
-def how_it_works(message):
-    bot.send_message(
-        message.chat.id,
-        "В демо-версии можно только просмотреть разделы и правила. "
-        "Создание и проведение реальных сделок отключено."
-    )
+@bot.message_handler(func=lambda m: m.text == "🔑 Войти по коду")
+def join_start(message):
+    user_states[message.from_user.id] = {"step": "join_code"}
+    bot.send_message(message.chat.id, "Отправь 8-значный код приглашения.")
 
+@bot.message_handler(func=lambda m: m.text == "📂 Мои сделки")
+def my_deals(message):
+    uid = message.from_user.id
+    with db_lock, db() as con:
+        rows = con.execute(
+            "SELECT * FROM deals WHERE creator_id=? OR partner_id=? ORDER BY created_at DESC LIMIT 10",
+            (uid, uid)
+        ).fetchall()
+    if not rows:
+        bot.send_message(message.chat.id, "У тебя пока нет сделок.", reply_markup=menu())
+        return
+    for d in rows:
+        bot.send_message(message.chat.id, deal_card(d))
 
-@bot.message_handler(func=lambda message: message.text == "🛡 Правила безопасности")
+@bot.message_handler(func=lambda m: m.text == "🛡 Безопасность")
 def safety(message):
-    bot.send_message(
-        message.chat.id,
+    bot.send_message(message.chat.id,
         "🛡 <b>Правила безопасности</b>\n"
-        "• Не отправляйте Telegram-подарки на личные аккаунты посредников.\n"
-        "• Не сообщайте коды входа, пароли и облачные пароли.\n"
-        "• Не переводите деньги по просьбе незнакомых людей.\n"
-        "• Проверяйте условия сделки и получателя самостоятельно."
-    )
+        "• Не отправляй подарки или деньги на личные аккаунты посредников.\n"
+        "• Не сообщай коды входа, пароли и облачные пароли.\n"
+        "• Проверяй профиль второго участника самостоятельно.\n"
+        "• Передачу подарка подтверждай только официальным интерфейсом Telegram.\n"
+        "• Статус в боте не доказывает факт оплаты или получения NFT.")
 
+@bot.callback_query_handler(func=lambda c: c.data.startswith("role:"))
+def choose_role(call):
+    uid = call.from_user.id
+    state = user_states.get(uid)
+    if not state or state.get("step") != "role":
+        bot.answer_callback_query(call.id, "Начни создание сделки заново.")
+        return
+    role = call.data.split(":", 1)[1]
+    code = make_code()
+    name = display_name(call.from_user)
+    with db_lock, db() as con:
+        while con.execute("SELECT 1 FROM deals WHERE code=?", (code,)).fetchone():
+            code = make_code()
+        con.execute(
+            "INSERT INTO deals(code,creator_id,creator_name,creator_role,item,status) VALUES(?,?,?,?,?,?)",
+            (code, uid, name, role, state["item"], "Ожидает второго участника")
+        )
+        con.commit()
+    user_states.pop(uid, None)
+    d = get_deal(code)
+    bot.answer_callback_query(call.id, "Карточка создана")
+    bot.send_message(call.message.chat.id,
+        deal_card(d) + f"\n\n🔑 <b>Код приглашения: <code>{code}</code></b>\n"
+        "Отправь этот код второму участнику. Он должен открыть бота и нажать «Войти по коду».",
+        reply_markup=menu())
 
-@bot.message_handler(func=lambda message: message.text == "ℹ️ О проекте")
-def about(message):
-    bot.send_message(
-        message.chat.id,
-        "<b>Gift Garant — демонстрационный проект.</b>\n"
-        "Внутренние балансы и отображение денежных сумм не используются. "
-        "Этот бот не является платёжным сервисом."
-    )
+@bot.callback_query_handler(func=lambda c: c.data.startswith("agree:"))
+def agree(call):
+    code = call.data.split(":", 1)[1]
+    d = get_deal(code)
+    if not d or call.from_user.id not in (d["creator_id"], d["partner_id"]):
+        bot.answer_callback_query(call.id, "Сделка не найдена или ты не участник.")
+        return
+    with db_lock, db() as con:
+        con.execute("UPDATE deals SET status=? WHERE code=?", ("Участники подтвердили условия", code))
+        con.commit()
+    d = get_deal(code)
+    bot.answer_callback_query(call.id, "Отметка сохранена")
+    text = deal_card(d) + "\n\nОба участника могут отметить согласие. Эта отметка не подтверждает оплату."
+    notify_user(d["creator_id"], text)
+    notify_user(d["partner_id"], text)
 
+@bot.callback_query_handler(func=lambda c: c.data.startswith("handoff:"))
+def handoff(call):
+    code = call.data.split(":", 1)[1]
+    d = get_deal(code)
+    if not d or call.from_user.id not in (d["creator_id"], d["partner_id"]):
+        bot.answer_callback_query(call.id, "Сделка не найдена или ты не участник.")
+        return
+    with db_lock, db() as con:
+        con.execute("UPDATE deals SET status=? WHERE code=?", ("Участник отметил передачу подарка", code))
+        con.commit()
+    d = get_deal(code)
+    bot.answer_callback_query(call.id, "Статус обновлён")
+    text = deal_card(d) + "\n\n⚠️ Это только отметка пользователя, бот не проверял передачу."
+    notify_user(d["creator_id"], text)
+    notify_user(d["partner_id"], text)
 
-@bot.message_handler(func=lambda message: message.text == "🆘 Поддержка")
-def support(message):
-    bot.send_message(
-        message.chat.id,
-        "Если вы нашли ошибку в демо-боте, обратитесь к владельцу проекта "
-        "через известный вам официальный канал. Не отправляйте ему деньги "
-        "или подарки для проверки."
-    )
-
-
-@bot.message_handler(func=lambda message: True)
-def fallback(message):
-    bot.send_message(
-        message.chat.id,
-        "Выберите раздел в меню или отправьте /start.",
-        reply_markup=main_menu(),
-    )
-
+@bot.message_handler(func=lambda m: True, content_types=["text"])
+def text_router(message):
+    uid = message.from_user.id
+    state = user_states.get(uid)
+    if not state:
+        bot.send_message(message.chat.id, "Выбери действие в меню или отправь /start.", reply_markup=menu())
+        return
+    if state["step"] == "item":
+        item = message.text.strip()
+        if len(item) < 2 or len(item) > 180:
+            bot.send_message(message.chat.id, "Опиши предмет короче (2–180 символов).")
+            return
+        user_states[uid] = {"step": "role", "item": item}
+        kb = types.InlineKeyboardMarkup()
+        kb.row(
+            types.InlineKeyboardButton("🔵 Я покупатель", callback_data="role:buyer"),
+            types.InlineKeyboardButton("🔷 Я продавец", callback_data="role:seller")
+        )
+        bot.send_message(message.chat.id, "Выбери свою роль:", reply_markup=kb)
+        return
+    if state["step"] == "join_code":
+        code = message.text.strip().upper()
+        if len(code) != 8:
+            bot.send_message(message.chat.id, "Код должен содержать 8 символов. Попробуй ещё раз.")
+            return
+        d = get_deal(code)
+        if not d:
+            bot.send_message(message.chat.id, "Такой код не найден. Проверь его и отправь снова.")
+            return
+        if d["creator_id"] == uid:
+            bot.send_message(message.chat.id, "Нельзя присоединиться к собственной сделке.")
+            return
+        if d["partner_id"]:
+            bot.send_message(message.chat.id, "К этой сделке уже присоединился второй участник.")
+            return
+        name = display_name(message.from_user)
+        with db_lock, db() as con:
+            con.execute("UPDATE deals SET partner_id=?, partner_name=?, status=? WHERE code=? AND partner_id IS NULL",
+                        (uid, name, "Ожидает подтверждения участников", code))
+            con.commit()
+        user_states.pop(uid, None)
+        d = get_deal(code)
+        kb = types.InlineKeyboardMarkup()
+        kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
+        kb.row(types.InlineKeyboardButton("🎁 Отметить передачу", callback_data=f"handoff:{code}"))
+        card = deal_card(d) + "\n\nКнопки отмечают только действия пользователя и не являются проверкой оплаты или передачи."
+        bot.send_message(message.chat.id, card, reply_markup=kb)
+        notify_user(d["creator_id"], "👥 К сделке присоединился второй участник.\n\n" + card, kb)
+        return
 
 if __name__ == "__main__":
-    print("Gift Garant DEMO запущен.")
+    init_db()
+    print("Gift Garant запущен. База:", DB_PATH)
     bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
