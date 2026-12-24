@@ -158,10 +158,13 @@ def choose_role(call):
     user_states.pop(uid, None)
     d = get_deal(code)
     bot.answer_callback_query(call.id, "Карточка создана")
+    kb = types.InlineKeyboardMarkup()
+    kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
+    kb.row(types.InlineKeyboardButton("🎁 Отметить передачу", callback_data=f"handoff:{code}"))
     bot.send_message(call.message.chat.id,
         deal_card(d) + f"\n\n🔑 <b>Код приглашения: <code>{code}</code></b>\n"
         "Отправь этот код второму участнику. Он должен открыть бота и нажать «Войти по коду».",
-        reply_markup=menu())
+        reply_markup=kb)
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("agree:"))
 def agree(call):
