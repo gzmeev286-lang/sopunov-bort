@@ -22,13 +22,43 @@ if not TOKEN:
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 DB_PATH = Path(__file__).with_name("deals.sqlite")
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+USE_POSTGRES = bool(DATABASE_URL)
 db_lock = RLock()
 user_states = {}
 
+class DBConnection:
+    """Небольшой адаптер: один SQL-код работает с SQLite и PostgreSQL."""
+    def __init__(self, conn, postgres):
+        self.conn = conn
+        self.postgres = postgres
+
+    def execute(self, query, params=()):
+        if self.postgres:
+            query = query.replace("?", "%s")
+        return self.conn.execute(query, params)
+
+    def commit(self):
+        return self.conn.commit()
+
+    def __enter__(self):
+        self.conn.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return self.conn.__exit__(exc_type, exc, tb)
+
 def db():
+    if USE_POSTGRES:
+        import psycopg
+        from psycopg.rows import dict_row
+        conn = psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15)
+        return DBConnection(conn, True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
-    return conn
+    return DBConnection(conn, False)
 
 def init_db():
     with db_lock, db() as con:
@@ -250,5 +280,5 @@ def text_router(message):
 
 if __name__ == "__main__":
     init_db()
-    print("Gift Garant запущен. База:", DB_PATH)
+    print("Gift Garant запущен. База:", "PostgreSQL" if USE_POSTGRES else str(DB_PATH))
     bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
