@@ -104,16 +104,27 @@ def init_db():
         )""")
         con.commit()
 
+class BlueButton(types.InlineKeyboardButton):
+    """Синяя кнопка Telegram."""
+    def to_dict(self):
+        data = super().to_dict()
+        data["style"] = "primary"
+        return data
+
+    def to_json(self):
+        return json.dumps(self.to_dict(), ensure_ascii=False)
+
+
 def menu():
     k = types.InlineKeyboardMarkup(row_width=1)
     k.add(
-        types.InlineKeyboardButton("📩 Управление реквизитами", callback_data="menu:details"),
-        types.InlineKeyboardButton("📝 Создать сделку", callback_data="menu:create"),
-        types.InlineKeyboardButton("💱 Обменник", callback_data="menu:exchange"),
-        types.InlineKeyboardButton("🔗 Реферальная ссылка", callback_data="menu:referral"),
-        types.InlineKeyboardButton("➕ Пополнить баланс", callback_data="menu:topup"),
-        types.InlineKeyboardButton("💰 Мой баланс", callback_data="menu:balance"),
-        types.InlineKeyboardButton("📞 Поддержка", url="https://t.me/sopunov912")
+        BlueButton("📩 Управление реквизитами", callback_data="menu:details"),
+        BlueButton("📝 Создать сделку", callback_data="menu:create"),
+        BlueButton("💱 Обменник", callback_data="menu:exchange"),
+        BlueButton("🔗 Реферальная ссылка", callback_data="menu:referral"),
+        BlueButton("➕ Пополнить баланс", callback_data="menu:topup"),
+        BlueButton("💰 Мой баланс", callback_data="menu:balance"),
+        BlueButton("📞 Поддержка", url="https://t.me/sopunov912")
     )
     return k
 
@@ -216,8 +227,7 @@ def start(message):
         "Создавайте сделки, приглашайте второго участника и отмечайте этапы.\n\n"
         "🔹 Управление реквизитами\n"
         "🔹 Реферальная система\n\n"
-        "⚠️ Бот координирует участников, но не хранит деньги и не проверяет оплату. "
-        "Передачу NFT выполняйте через Telegram и проверяйте самостоятельно."
+        "👇 <b>Выберите нужный раздел в меню ниже!</b>"
     )
     log_event(f"🔷 Gift Garant: пользователь {message.from_user.id} открыл /start")
     photo = Path(__file__).with_name("ava.jpg")
