@@ -64,14 +64,14 @@ def init_db():
     with db_lock, db() as con:
         con.execute("""CREATE TABLE IF NOT EXISTS deals (
             code TEXT PRIMARY KEY,
-            creator_id INTEGER NOT NULL,
+            creator_id BIGINT NOT NULL,
             creator_name TEXT NOT NULL,
             creator_role TEXT NOT NULL,
-            partner_id INTEGER,
+            partner_id BIGINT,
             partner_name TEXT,
             item TEXT NOT NULL,
             status TEXT NOT NULL,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
         con.commit()
 
