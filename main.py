@@ -347,25 +347,13 @@ def handoff(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("manager_sent:"))
 def manager_sent(call):
-    code = call.data.split(":", 1)[1]
-    d = get_deal(code)
-    if not d or call.from_user.id not in (d["creator_id"], d["partner_id"]):
-        bot.answer_callback_query(call.id, "Сделка не найдена или ты не участник.")
-        return
-    with db_lock, db() as con:
-        con.execute("UPDATE deals SET status=? WHERE code=?",
-                    ("Участник отметил отправку NFT менеджеру @wesume — ожидается ручное подтверждение", code))
-        con.commit()
-    d = get_deal(code)
-    bot.answer_callback_query(call.id, "Отметка сохранена")
-    log_event(f"📨 Пользователь отметил отправку NFT менеджеру по сделке {code}. ID: {call.from_user.id}. Передача не проверена.")
-    note = (
-        deal_card(d) +
-        "\n\n📨 Старая отметка отправки NFT менеджеру. Не отправляй активы на личный аккаунт. "
-        "Это не подтверждает фактическую передачу. Менеджер должен отдельно проверить её."
+    bot.answer_callback_query(
+        call.id,
+        "Эта старая кнопка отключена. Не отправляй NFT на личный аккаунт; "
+        "согласуй передачу напрямую со вторым участником.",
+        show_alert=True
     )
-    notify_user(d["creator_id"], note)
-    notify_user(d["partner_id"], note)
+
 
 @bot.message_handler(commands=["manager_confirm"])
 def manager_confirm(message):
@@ -383,11 +371,11 @@ def manager_confirm(message):
         return
     with db_lock, db() as con:
         con.execute("UPDATE deals SET status=? WHERE code=?",
-                    ("Менеджер вручную подтвердил получение NFT", code))
+                    ("Менеджер вручную отметил статус; бот не проверил передачу", code))
         con.commit()
     d = get_deal(code)
-    log_event(f"✅ Менеджер вручную подтвердил получение NFT по сделке {code}.")
-    note = deal_card(d) + "\\n\\nМенеджер вручную отметил получение. Бот не проверяет блокчейн или Telegram-передачу."
+    log_event(f"✅ Менеджер вручную отметил статус по сделке {code}; автоматической проверки передачи нет.")
+    note = deal_card(d) + "\n\nМенеджер вручную отметил статус. Бот не проверяет блокчейн или Telegram-передачу."
     notify_user(d["creator_id"], note)
     notify_user(d["partner_id"], note)
     bot.reply_to(message, "Ручная отметка сохранена. Участники уведомлены.")
