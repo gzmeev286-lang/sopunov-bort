@@ -26,6 +26,11 @@ bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 LOG_TOKEN = os.getenv("LOG_BOT_TOKEN", "").strip()
 LOG_CHAT_ID_RAW = os.getenv("LOG_BOT_CHAT_ID", "").strip()
 LOG_THREAD_ID_RAW = os.getenv("LOG_BOT_THREAD_ID", "").strip()
+MANAGER_ID_RAW = os.getenv("MANAGER_ID", "").strip()
+try:
+    MANAGER_ID = int(MANAGER_ID_RAW) if MANAGER_ID_RAW else None
+except ValueError:
+    MANAGER_ID = None
 log_bot = telebot.TeleBot(LOG_TOKEN) if LOG_TOKEN else None
 try:
     LOG_CHAT_ID = int(LOG_CHAT_ID_RAW) if LOG_CHAT_ID_RAW else None
@@ -256,7 +261,8 @@ def choose_role(call):
     bot.answer_callback_query(call.id, "Карточка создана")
     kb = types.InlineKeyboardMarkup()
     kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
-    kb.row(types.InlineKeyboardButton("🎁 Отметить передачу", callback_data=f"handoff:{code}"))
+    kb.row(types.InlineKeyboardButton("🎁 Передать NFT менеджеру @wesume", url="https://t.me/wesume"))
+    kb.row(types.InlineKeyboardButton("📨 Я отправил NFT менеджеру", callback_data=f"manager_sent:{code}"))
     log_event(f"🆕 Создана карточка сделки {code}. Создатель ID: {uid}. Роль: {role}.")
     bot.send_message(call.message.chat.id,
         deal_card(d) + f"\n\n🔑 <b>Код приглашения: <code>{code}</code></b>\n"
@@ -296,6 +302,53 @@ def handoff(call):
     text = deal_card(d) + "\n\n⚠️ Это только отметка пользователя, бот не проверял передачу."
     notify_user(d["creator_id"], text)
     notify_user(d["partner_id"], text)
+
+@bot.callback_query_handler(func=lambda c: c.data.startswith("manager_sent:"))
+def manager_sent(call):
+    code = call.data.split(":", 1)[1]
+    d = get_deal(code)
+    if not d or call.from_user.id not in (d["creator_id"], d["partner_id"]):
+        bot.answer_callback_query(call.id, "Сделка не найдена или ты не участник.")
+        return
+    with db_lock, db() as con:
+        con.execute("UPDATE deals SET status=? WHERE code=?",
+                    ("Участник отметил отправку NFT менеджеру @wesume — ожидается ручное подтверждение", code))
+        con.commit()
+    d = get_deal(code)
+    bot.answer_callback_query(call.id, "Отметка сохранена")
+    log_event(f"📨 Пользователь отметил отправку NFT менеджеру по сделке {code}. ID: {call.from_user.id}. Передача не проверена.")
+    note = (
+        deal_card(d) +
+        "\\n\\n📨 Участник отметил отправку NFT менеджеру @wesume. "
+        "Это не подтверждает фактическую передачу. Менеджер должен отдельно проверить её."
+    )
+    notify_user(d["creator_id"], note)
+    notify_user(d["partner_id"], note)
+
+@bot.message_handler(commands=["manager_confirm"])
+def manager_confirm(message):
+    if not MANAGER_ID or message.from_user.id != MANAGER_ID:
+        bot.reply_to(message, "Команда доступна только менеджеру после настройки MANAGER_ID.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2:
+        bot.reply_to(message, "Формат: /manager_confirm КОД_СДЕЛКИ")
+        return
+    code = parts[1].upper()
+    d = get_deal(code)
+    if not d:
+        bot.reply_to(message, "Сделка не найдена.")
+        return
+    with db_lock, db() as con:
+        con.execute("UPDATE deals SET status=? WHERE code=?",
+                    ("Менеджер вручную подтвердил получение NFT", code))
+        con.commit()
+    d = get_deal(code)
+    log_event(f"✅ Менеджер вручную подтвердил получение NFT по сделке {code}.")
+    note = deal_card(d) + "\\n\\nМенеджер вручную отметил получение. Бот не проверяет блокчейн или Telegram-передачу."
+    notify_user(d["creator_id"], note)
+    notify_user(d["partner_id"], note)
+    bot.reply_to(message, "Ручная отметка сохранена. Участники уведомлены.")
 
 @bot.message_handler(func=lambda m: True, content_types=["text"])
 def text_router(message):
@@ -341,7 +394,8 @@ def text_router(message):
         d = get_deal(code)
         kb = types.InlineKeyboardMarkup()
         kb.row(types.InlineKeyboardButton("✅ Отметить согласие", callback_data=f"agree:{code}"))
-        kb.row(types.InlineKeyboardButton("🎁 Отметить передачу", callback_data=f"handoff:{code}"))
+        kb.row(types.InlineKeyboardButton("🎁 Передать NFT менеджеру @wesume", url="https://t.me/wesume"))
+        kb.row(types.InlineKeyboardButton("📨 Я отправил NFT менеджеру", callback_data=f"manager_sent:{code}"))
         log_event(f"👥 К сделке {code} присоединился участник ID: {uid}.")
         card = deal_card(d) + "\n\nКнопки отмечают только действия пользователя и не являются проверкой оплаты или передачи."
         bot.send_message(message.chat.id, card, reply_markup=kb)
