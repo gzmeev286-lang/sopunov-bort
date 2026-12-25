@@ -289,7 +289,7 @@ def referral_link(call):
     item_back_to_menu = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     markup.add(item_back_to_menu)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text=f"🔗 Ваша реферальная ссылка:\n\n"
                                      f"<code>{ref_link}</code>\n\n"
                                      f"👥 <b>Количество рефералов:</b> {num_referrals}\n"
@@ -307,7 +307,7 @@ def manage_details(call):
     item2 = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     markup.add(item1, item_wallet, item2)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text="<b>📥 Управление реквизитами</b>\n\n"
                                      "<i>Используйте кнопки ниже чтобы добавить/изменить реквизиты</i>👇",
                              parse_mode='HTML', reply_markup=markup)
@@ -323,12 +323,12 @@ def add_ton_wallet(call):
     markup.add(item_back_to_menu)
 
     if str(call.from_user.id) in data and 'ton' in data[str(call.from_user.id)]:
-        bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+        edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                                  text=f"<b>🔑 Ваш текущий TON-кошелек:</b> <code>{data[str(call.from_user.id)]['ton']}</code>\n\n"
                                          "Отправьте новый адрес кошелька для изменения или нажмите кнопку ниже для возврата в меню.",
                                  parse_mode='HTML', reply_markup=markup)
     else:
-        bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+        edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                                  text="<b>🔑 Добавьте ваш TON-кошелек:</b>\n\nПожалуйста, отправьте адрес вашего кошелька",
                                  parse_mode='HTML', reply_markup=markup)
 
@@ -343,12 +343,12 @@ def add_card(call):
     markup.add(item_back_to_menu)
 
     if str(call.from_user.id) in data and 'card' in data[str(call.from_user.id)]:
-        bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+        edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                                  text=f"<b>💳 Ваши текущие реквизиты карты:</b> <code>{data[str(call.from_user.id)]['card']}</code>\n\n"
                                          "Отправьте новые реквизиты для изменения или нажмите кнопку ниже для возврата в меню.",
                                  parse_mode='HTML', reply_markup=markup)
     else:
-        bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+        edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                                  text="<b>💳 Добавьте ваши реквизиты:</b>\n\n"
                                          "Пожалуйста, отправьте реквизиты в таком формате:\n\n"
                                          "<code>1234567891012345</code>",
@@ -371,7 +371,7 @@ def process_ton_wallet(message):
     item1 = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     markup.add(item1)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text=f"<b>🔑 Ваш текущий TON-кошелек:</b> <code>{ton_wallet}</code>\n\n"
                                      "Отправьте новый адрес кошелька для изменения или нажмите кнопку ниже для возврата в меню.",
                              parse_mode='HTML', reply_markup=markup)
@@ -393,7 +393,7 @@ def process_card(message):
     item1 = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     markup.add(item1)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text=f"<b>💳 Ваши текущие реквизиты карты:</b> <code>{card_details}</code>\n\n"
                                      "Отправьте новые реквизиты для изменения или нажмите кнопку ниже для возврата в меню.",
                              parse_mode='HTML', reply_markup=markup)
@@ -412,7 +412,7 @@ def create_deal(call):
         GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     )
     bot.answer_callback_query(call.id)
-    bot.edit_message_text(
+    edit_screen_text(
         chat_id=chat_id,
         message_id=call.message.message_id,
         text="🤝 <b>Выберите свою роль в сделке:</b>\n\n"
@@ -434,7 +434,7 @@ def choose_seller_role(call):
         GreenButton("🔙 Назад", callback_data='create_deal')
     )
     bot.answer_callback_query(call.id)
-    bot.edit_message_text(
+    edit_screen_text(
         chat_id=chat_id, message_id=call.message.message_id,
         text="🟢 <b>Вы продавец.</b>\n\n💰 Выберите метод получения оплаты:",
         parse_mode='HTML', reply_markup=markup
@@ -449,7 +449,7 @@ def choose_buyer_role(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
     bot.answer_callback_query(call.id)
-    bot.edit_message_text(
+    edit_screen_text(
         chat_id=chat_id, message_id=call.message.message_id,
         text="🔵 <b>Вы покупатель.</b>\n\n"
              "Отправьте ссылку на сделку Gift Garant или её код.\n"
@@ -485,7 +485,7 @@ def deal_ton(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
     bot.answer_callback_query(call.id)
-    bot.edit_message_text(
+    edit_screen_text(
         chat_id=chat_id, message_id=call.message.message_id,
         text="💼 <b>Создание сделки</b>\n\n"
              "💎 Введите сумму в TON, например: <code>5.5</code>\n"
@@ -502,7 +502,7 @@ def deal_card(call):
         markup = types.InlineKeyboardMarkup(row_width=1)
         item1 = GreenButton("📩 Управление реквизитами", callback_data='manage_details')
         markup.add(item1)
-        bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+        edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                                  text="❌ <b>Сначала добавьте ваш номер карты перед созданием сделки.</b>",
                                  parse_mode='HTML', reply_markup=markup)
     else:
@@ -513,7 +513,7 @@ def deal_card(call):
         item2 = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
         markup.add(item1, item2)
 
-        bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+        edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                                  text="💼 <b>Создание сделки</b>\n\n"
                                          "Введите сумму TON сделки в формате: <code>100.5</code>",
                                  parse_mode='HTML', reply_markup=markup)
@@ -528,7 +528,7 @@ def deal_stars(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
     bot.answer_callback_query(call.id)
-    bot.edit_message_text(
+    edit_screen_text(
         chat_id=chat_id, message_id=call.message.message_id,
         text="💼 <b>Создание сделки</b>\n\n"
              "⭐ Введите количество Stars, например: <code>100</code>\n"
@@ -554,7 +554,7 @@ def change_currency(call):
     markup.add(item5, item6, item7, item8)
     markup.add(item9)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text="💱 <b>Выберите валюту для сделки:</b>",
                              parse_mode='HTML', reply_markup=markup)
 
@@ -570,7 +570,7 @@ def select_currency(call):
     item2 = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     markup.add(item1, item2)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text=f"💼 <b>Создание сделки</b>\n\n"
                                      f"Введите сумму {currency} сделки в формате: <code>100.5</code>",
                              parse_mode='HTML', reply_markup=markup)
@@ -585,7 +585,7 @@ def back_to_deal_amount(call):
     item2 = GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     markup.add(item1, item2)
 
-    bot.edit_message_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
+    edit_screen_text(chat_id=chat_id, message_id=photo_message_ids[chat_id],
                              text=f"💼 <b>Создание сделки</b>\n\n"
                                      f"Введите сумму {currency} сделки в формате: <code>100.5</code>",
                              parse_mode='HTML', reply_markup=markup)
@@ -772,7 +772,7 @@ def confirm_payment_by_admin(call):
             parse_mode='HTML'
         )
     try:
-        bot.edit_message_text(
+        edit_screen_text(
             chat_id=chat_id, message_id=call.message.message_id,
             text=f"✅ Оплата подтверждена для сделки #{deal_code}. Продавцу отправлена инструкция по ручной передаче NFT."
         )
@@ -803,7 +803,7 @@ def confirm_payment_by_seller(call):
     save_data(orders, 'orders.json')
     send_seller_nft_transfer_prompt(deal_code, deal)
     try:
-        bot.edit_message_text(
+        edit_screen_text(
             chat_id=call.message.chat.id, message_id=call.message.message_id,
             text=f"✅ Оплата по сделке #{deal_code} подтверждена. Вам отправлена инструкция по ручной передаче NFT."
         )
@@ -900,7 +900,7 @@ def confirm_receive(call):
 
     save_data(orders, 'orders.json')
     try:
-        bot.edit_message_text(
+        edit_screen_text(
             f"✅ Получение NFT по сделке #{deal_code} подтверждено администратором.",
             chat_id=call.message.chat.id, message_id=call.message.message_id
         )
@@ -938,7 +938,7 @@ EXCHANGE_LIMITS = {
 def exchange_menu(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
-    bot.edit_message_text(
+    edit_screen_text(
         "💱 <b>Обменник временно отключён</b>\n\n"
         "В Gift Garant TON и Stars используются только как единицы внутри бота. "
         "Обмен на реальные деньги и криптовалютные переводы не выполняются.",
@@ -1127,7 +1127,7 @@ def confirm_payment_admin(call):
         markup.add(item_confirm_send)
         bot.send_message(seller_id, seller_message, reply_markup=markup)
 
-        bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id,
+        edit_screen_text(chat_id=chat_id, message_id=call.message.message_id,
                               text=f"✅ Оплата по сделке #{deal_code} подтверждена.\n\nПродавец должен отправить товар/услугу.")
 
         save_data(orders, 'orders.json')
@@ -1543,7 +1543,7 @@ def confirm_payment(call):
     symbol = '💎' if currency == 'TON' else '⭐'
     bot.answer_callback_query(call.id, "оплата прошла.")
     try:
-        bot.edit_message_text(
+        edit_screen_text(
             f"✅ оплата по сделке #{deal_code} принята.\n"
             f"Удержано: {format(amount, 'f')} {currency} {symbol}.\n"
             "Средства будут зачислены продавцу после подтверждения получения товара.",
@@ -1749,7 +1749,7 @@ def show_balance(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("➕ Пополнить баланс", callback_data='topup_balance'))
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
-    bot.edit_message_text(
+    edit_screen_text(
         f"💰 <b>Ваш баланс</b>\n\n"
         f"💎 TON: <code>{format(ton_balance, 'f')}</code>\n"
         f"⭐ Stars: <code>{format(stars_balance, 'f')}</code>\n\n"
@@ -1768,7 +1768,7 @@ def topup_balance_start(call):
         GreenButton("⭐ Запросить Stars", callback_data='virtual_topup_Stars'),
         GreenButton("🔙 Назад", callback_data='show_balance')
     )
-    bot.edit_message_text(
+    edit_screen_text(
         "➕ <b>Внутренние единицы учёта</b>\n\n"
         "Выберите валюту. Запрос будет отправлен администраторам на ручное начисление.\n"
         "Администратор может вручную изменить только внутреннюю запись. Это не подтверждает реальный депозит.",
@@ -1787,7 +1787,7 @@ def choose_virtual_topup_currency(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("🔙 Вернуться к балансу", callback_data='show_balance'))
     example = '2.5' if currency == 'TON' else '100'
-    bot.edit_message_text(
+    edit_screen_text(
         f"Введите количество {currency}, например <code>{example}</code>.\n\n"
         "<i>Это только внутренние единицы учёта бота, не депозит TON/Stars и не реальные средства.</i>",
         chat_id=chat_id, message_id=call.message.message_id,
@@ -1871,7 +1871,7 @@ def approve_topup(call):
     record['approved_at'] = datetime.utcnow().isoformat()
     save_data(topups, 'topups.json')
 
-    bot.edit_message_text(
+    edit_screen_text(
         f"✅ Запрос #{topup_id} подтверждён. Начислено {format(amount, 'f')} {currency} пользователю {user_id}.",
         chat_id=call.message.chat.id, message_id=call.message.message_id
     )
@@ -1897,7 +1897,7 @@ def reject_topup(call):
     record['rejected_by'] = call.from_user.id
     record['rejected_at'] = datetime.utcnow().isoformat()
     save_data(topups, 'topups.json')
-    bot.edit_message_text(
+    edit_screen_text(
         f"❌ Запрос #{topup_id} отклонён.",
         chat_id=call.message.chat.id, message_id=call.message.message_id
     )
@@ -1941,7 +1941,7 @@ def back_to_menu(call):
 
     menu_message_id = photo_message_ids.get(chat_id, call.message.message_id)
     try:
-        bot.edit_message_text(
+        edit_screen_text(
             menu_text,
             chat_id=chat_id,
             message_id=menu_message_id,
