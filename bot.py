@@ -68,6 +68,40 @@ log_bot = telebot.TeleBot(LOG_BOT_TOKEN) if LOG_BOT_TOKEN else bot
 log_message_ids = {}
 user_states = {}
 photo_message_ids = {}
+photo_menu_message_ids = set()
+
+def edit_screen_text(*args, **kwargs):
+    """Обновляет текстовый экран или подпись единственного фото-меню."""
+    message_id = kwargs.get("message_id")
+    chat_id = kwargs.get("chat_id")
+    text_value = kwargs.get("text", args[0] if args else None)
+
+    if message_id in photo_menu_message_ids:
+        caption_kwargs = {key: value for key, value in kwargs.items() if key != "text"}
+        try:
+            return bot.edit_message_caption(
+                caption=text_value, chat_id=chat_id, message_id=message_id,
+                **{key: value for key, value in caption_kwargs.items()
+                   if key not in ("chat_id", "message_id")}
+            )
+        except telebot.apihelper.ApiTelegramException as exc:
+            error_text = str(exc).lower()
+            if "caption" not in error_text and "too long" not in error_text:
+                raise
+            try:
+                bot.delete_message(chat_id, message_id)
+            except telebot.apihelper.ApiTelegramException:
+                pass
+            photo_menu_message_ids.discard(message_id)
+            sent = bot.send_message(
+                chat_id, text_value,
+                reply_markup=kwargs.get("reply_markup"),
+                parse_mode=kwargs.get("parse_mode")
+            )
+            photo_message_ids[chat_id] = sent.message_id
+            return sent
+
+    return bot.edit_message_text(*args, **kwargs)
 user_data = {}
 referral_data = {}
 deal_creation_messages = {}
@@ -116,32 +150,44 @@ def send_main_menu(chat_id):
         GreenButton("💳 Реквизиты", callback_data='manage_details'),
         GreenButton("💱 Обменник", callback_data='exchange'),
         GreenButton("🔗 Реферальная ссылка", callback_data='referral_link'),
-        GreenButton("➕ Пополнить баланс", callback_data='topup_balance'),
-        GreenButton("💰 Мой баланс", callback_data='show_balance'),
-        types.InlineKeyboardButton("💬 Поддержка", url="https://t.me/sopunov912")
+        GreenButton("🔵 Поддержка", url="tg://user?id=8754670802")
     )
 
-    # Фирменное изображение показывается отдельным сообщением;
-    # текстовое меню остаётся доступным для обновления кнопками.
+    menu_text = (
+        "<b>🔷 GIFT GARANT 💠</b>\n"
+        "<i>P2P-гарант для сопровождения сделок</i>\n\n"
+        "Добро пожаловать! Здесь можно создать сделку между покупателем и продавцом, "
+        "указать сумму и согласовать способ оплаты. Бот помогает сохранить основные "
+        "условия и отправляет участникам уведомления о ходе сделки.\n\n"
+        "<b>Как начать:</b>\n"
+        "1. Нажмите «Создать сделку».\n"
+        "2. Выберите свою роль — покупатель или продавец.\n"
+        "3. Следуйте подсказкам бота и внимательно проверьте сумму, условия и данные "
+        "второй стороны перед подтверждением.\n\n"
+        "<b>Передача NFT:</b> после этапа оплаты продавец получает отдельную инструкцию "
+        "по ручной передаче подарка. Проверка получения выполняется отдельно. "
+        "Не отправляйте подарок, пока не убедитесь, что получатель и условия указаны верно.\n\n"
+        "В разделе «Реквизиты» можно сохранить данные для выбранного способа оплаты. "
+        "Если нужна помощь, нажмите синюю кнопку «Поддержка».\n\n"
+        "<b>Выберите нужный раздел ниже:</b>"
+    )
+
     avatar_path = Path(__file__).resolve().parent / "ava.jpg"
     if avatar_path.is_file():
         try:
             with avatar_path.open("rb") as avatar:
-                bot.send_photo(chat_id, avatar)
+                sent_message = bot.send_photo(
+                    chat_id, avatar, caption=menu_text,
+                    reply_markup=markup, parse_mode='HTML'
+                )
+            photo_message_ids[chat_id] = sent_message.message_id
+            photo_menu_message_ids.add(sent_message.message_id)
+            return
         except Exception as exc:
-            print(f"Не удалось отправить ava.jpg: {exc}", flush=True)
+            print(f"Не удалось отправить меню с ava.jpg: {exc}", flush=True)
 
     sent_message = bot.send_message(
-        chat_id,
-        "<b>🔷 GIFT GARANT 💠</b>\n"
-        "<i>P2P-гарант для безопасных сделок</i>\n\n"
-        "Покупайте и продавайте товары и услуги с понятным сопровождением сделки.\n\n"
-        "🔹 Создание и сопровождение сделок\n"
-        "🔹 Управление платёжными реквизитами\n"
-        "🔹 Баланс TON и Stars\n\n"
-        "<b>Выберите нужный раздел:</b>",
-        reply_markup=markup,
-        parse_mode='HTML'
+        chat_id, menu_text, reply_markup=markup, parse_mode='HTML'
     )
     photo_message_ids[chat_id] = sent_message.message_id
     
@@ -1871,19 +1917,26 @@ def back_to_menu(call):
         GreenButton("💳 Реквизиты", callback_data='manage_details'),
         GreenButton("💱 Обменник", callback_data='exchange'),
         GreenButton("🔗 Реферальная ссылка", callback_data='referral_link'),
-        GreenButton("➕ Пополнить баланс", callback_data='topup_balance'),
-        GreenButton("💰 Мой баланс", callback_data='show_balance'),
-        types.InlineKeyboardButton("💬 Поддержка", url="https://t.me/sopunov912")
+        GreenButton("🔵 Поддержка", url="tg://user?id=8754670802")
     )
 
     menu_text = (
         "<b>🔷 GIFT GARANT 💠</b>\n"
-        "<i>P2P-гарант для безопасных сделок</i>\n\n"
-        "Покупайте и продавайте товары и услуги с понятным сопровождением сделки.\n\n"
-        "🔹 Создание и сопровождение сделок\n"
-        "🔹 Управление платёжными реквизитами\n"
-        "🔹 Баланс TON и Stars\n\n"
-        "<b>Выберите нужный раздел:</b>"
+        "<i>P2P-гарант для сопровождения сделок</i>\n\n"
+        "Добро пожаловать! Здесь можно создать сделку между покупателем и продавцом, "
+        "указать сумму и согласовать способ оплаты. Бот помогает сохранить основные "
+        "условия и отправляет участникам уведомления о ходе сделки.\n\n"
+        "<b>Как начать:</b>\n"
+        "1. Нажмите «Создать сделку».\n"
+        "2. Выберите свою роль — покупатель или продавец.\n"
+        "3. Следуйте подсказкам бота и внимательно проверьте сумму, условия и данные "
+        "второй стороны перед подтверждением.\n\n"
+        "<b>Передача NFT:</b> после этапа оплаты продавец получает отдельную инструкцию "
+        "по ручной передаче подарка. Проверка получения выполняется отдельно. "
+        "Не отправляйте подарок, пока не убедитесь, что получатель и условия указаны верно.\n\n"
+        "В разделе «Реквизиты» можно сохранить данные для выбранного способа оплаты. "
+        "Если нужна помощь, нажмите синюю кнопку «Поддержка».\n\n"
+        "<b>Выберите нужный раздел ниже:</b>"
     )
 
     menu_message_id = photo_message_ids.get(chat_id, call.message.message_id)
