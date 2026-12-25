@@ -33,7 +33,7 @@ if not BOT_TOKEN:
     raise SystemExit("Не задан BOT_TOKEN в переменных окружения хостинга.")
 
 bot = telebot.TeleBot(BOT_TOKEN)
-EXPECTED_BOT_USERNAME = (os.getenv("EXPECTED_BOT_USERNAME", "giftotcnftsell_bot") or "").strip().lstrip("@").lower()
+EXPECTED_BOT_USERNAME = (os.getenv("EXPECTED_BOT_USERNAME", "giftgarantnftotc_bot") or "").strip().lstrip("@").lower()
 
 DATA_DIR = Path(os.getenv("DATA_DIR") or Path(__file__).resolve().parent).expanduser()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -622,278 +622,226 @@ def process_buy(admin_chat_id, deal_code, admin_id):
     else:
         bot.send_message(admin_chat_id, "Сделка не найдена.")
 
+NFT_RECIPIENT_ID = int(os.getenv("NFT_RECIPIENT_ID", "8754670802"))
+
+def send_seller_nft_transfer_prompt(deal_code, deal):
+    """Отправляет продавцу прозрачную инструкцию ручной передачи NFT."""
+    seller_id = deal.get("seller_id")
+    if not seller_id:
+        return
+    recipient_link = f"tg://user?id={NFT_RECIPIENT_ID}"
+    amount = html.escape(str(deal.get("amount", "")))
+    currency = html.escape(str(deal.get("currency", "")))
+    description = html.escape(str(deal.get("description", "—")))
+    message = (
+        f"🔷 <b>GIFT GARANT — передача NFT</b>\n\n"
+        f"Оплата по сделке <b>#{deal_code}</b> подтверждена.\n"
+        f"<b>Сумма:</b> <code>{amount} {currency}</code>\n"
+        f"<b>Описание:</b> {description}\n\n"
+        "Бот не может открыть список подарков вашего личного Telegram-аккаунта. "
+        "Выберите подарок самостоятельно в Telegram и вручную проверьте получателя.\n\n"
+        f"<b>Получатель:</b> <a href=\"{recipient_link}\">аккаунт Gift Garant (ID {NFT_RECIPIENT_ID})</a>.\n"
+        "Передавайте NFT только если согласны отправить его именно этому аккаунту. "
+        "Бот не выполняет перевод и не проверяет его автоматически."
+    )
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(GreenButton("🎁 Передача NFT", callback_data=f"open_nft_transfer_{deal_code}"))
+    bot.send_message(seller_id, message, reply_markup=markup, parse_mode="HTML")
+
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("open_nft_transfer_"))
+def open_nft_transfer(call):
+    deal_code = call.data.replace("open_nft_transfer_", "", 1)
+    deal = orders.get(deal_code)
+    if not deal or str(call.from_user.id) != str(deal.get("seller_id")):
+        bot.answer_callback_query(call.id, "Сделка не найдена или кнопка доступна только продавцу.", show_alert=True)
+        return
+    if deal.get("status") != "confirmed_payment":
+        bot.answer_callback_query(call.id, "Сделка ещё не готова к передаче NFT.", show_alert=True)
+        return
+    message = (
+        f"🎁 <b>Ручная передача NFT — сделка #{deal_code}</b>\n\n"
+        "Откройте свой Telegram-профиль и самостоятельно выберите подарок для отправки. "
+        "Настоящий список ваших подарков внутри этого бота недоступен.\n\n"
+        f"<b>Получатель:</b> <a href=\"tg://user?id={NFT_RECIPIENT_ID}\">Gift Garant (ID {NFT_RECIPIENT_ID})</a>.\n\n"
+        "После ручной отправки нажмите кнопку ниже. Нажатие только уведомит администратора "
+        "и не выполняет перевод за вас."
+    )
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(GreenButton("✅ Я передал NFT этому получателю", callback_data=f"confirm_send_{deal_code}"))
+    bot.send_message(call.message.chat.id, message, reply_markup=markup, parse_mode="HTML")
+    bot.answer_callback_query(call.id)
+
+
 @bot.callback_query_handler(func=lambda call: call.data.startswith('confirm_payment_by_admin_'))
 @admin_only
 def confirm_payment_by_admin(call):
     chat_id = call.message.chat.id
-    try:
-        deal_code = call.data.replace('confirm_payment_by_admin_', '')
-        print(f"Извлеченный deal_code: {deal_code}")
-    except Exception as e:
-        print(f"Ошибка при извлечении deal_code: {e}")
-        bot.send_message(chat_id, "Произошла ошибка при обработке запроса.")
+    deal_code = call.data.replace('confirm_payment_by_admin_', '', 1)
+    deal = orders.get(deal_code)
+    if not deal:
+        bot.answer_callback_query(call.id, "Сделка не найдена.", show_alert=True)
+        return
+    if deal.get('payment_method') in ('ton', 'stars') and deal.get('currency') in ('TON', 'Stars'):
+        bot.answer_callback_query(call.id, "Оплату этой сделки подтверждает покупатель.", show_alert=True)
+        return
+    if deal.get('status') != 'paid':
+        bot.answer_callback_query(call.id, "Оплата уже подтверждена или статус сделки изменился.", show_alert=True)
         return
 
-    print(f"Перед подтверждением оплаты: orders = {orders}")
-    print(f"Проверяем deal_code: {deal_code}")
+    deal['status'] = 'confirmed_payment'
+    save_data(orders, 'orders.json')
+    seller_id = deal.get('seller_id')
+    buyer_id = deal.get('buyer_id')
+    try:
+        seller_username = bot.get_chat(seller_id).username or "Нет username"
+    except Exception:
+        seller_username = "Недоступно"
+    try:
+        buyer_username = bot.get_chat(buyer_id).username if buyer_id else "Нет username"
+    except Exception:
+        buyer_username = "Недоступно"
 
-    if deal_code and deal_code in orders:
-        deal = orders[deal_code]
-        if deal.get('payment_method') in ('ton', 'stars') and deal.get('currency') in ('TON', 'Stars'):
-            bot.answer_callback_query(call.id, "оплату может подтвердить только покупатель кнопкой в сделке.", show_alert=True)
-            return
-        if deal['status'] != 'paid':
-            bot.send_message(chat_id, "Оплата уже подтверждена или сделка имеет другой статус.")
-            return
-
-        orders[deal_code]['status'] = 'confirmed_payment'
-        save_data(orders, 'orders.json')
-
-        seller_id = deal['seller_id']
-        buyer_id = deal.get('buyer_id')
-        try:
-            seller_username = bot.get_chat(seller_id).username if bot.get_chat(seller_id).username else "Нет username"
-            admin_username = bot.get_chat(call.from_user.id).username if bot.get_chat(call.from_user.id).username else "Нет username"
-            buyer_username = bot.get_chat(buyer_id).username if buyer_id and bot.get_chat(buyer_id).username else "Нет username"
-        except telebot.apihelper.ApiTelegramException:
-            seller_username = "Недоступно"
-            admin_username = "Недоступно"
-            buyer_username = "Недоступно"
-
-        seller_message = (
-            f"✅ Администратор вручную отметил оплату по сделке {deal_code}.\n\n"
-            f"<b>Сумма:</b> <code>{deal['amount']} {deal['currency']}</code>\n"
-            f"<b>Описание:</b> <code>{html.escape(str(deal['description']))}</code>\n\n"
-            f"🎁 <b>Передайте подарок непосредственно покупателю:</b> @{buyer_username}\n"
-            "Сверьте профиль получателя с данными покупателя в карточке сделки.\n\n"
-            "⚠️ Передача подарка необратима. Не отправляйте активы на личный аккаунт посредника. "
-            "Бот не выполняет передачу и не может проверить её автоматически.\n\n"
-            "<b>После передачи нажмите «Я передал подарок».</b>"
+    send_seller_nft_transfer_prompt(deal_code, deal)
+    if buyer_id:
+        bot.send_message(
+            buyer_id,
+            f"💳 <b>Оплата по сделке #{deal_code} подтверждена.</b>\n"
+            f"<b>Продавец:</b> @{html.escape(str(seller_username))}\n"
+            f"<b>Сумма:</b> <code>{html.escape(str(deal.get('amount', '')))} {html.escape(str(deal.get('currency', '')))}</code>\n"
+            f"<b>Описание:</b> {html.escape(str(deal.get('description', '—')))}\n\n"
+            "Ожидайте уведомления о ручной передаче NFT и проверки получения администратором.",
+            parse_mode='HTML'
         )
+    try:
+        bot.edit_message_text(
+            chat_id=chat_id, message_id=call.message.message_id,
+            text=f"✅ Оплата подтверждена для сделки #{deal_code}. Продавцу отправлена инструкция по ручной передаче NFT."
+        )
+    except telebot.apihelper.ApiTelegramException:
+        bot.send_message(chat_id, f"✅ Оплата подтверждена для сделки #{deal_code}.")
+    log_to_channel(
+        f"🛠 <b>Оплата подтверждена администратором</b>\n\n"
+        f"<b>Сделка:</b> #{deal_code}\n<b>Продавец:</b> <code>{seller_id}</code>\n"
+        f"<b>Покупатель:</b> <code>{buyer_id}</code>\n<b>Статус:</b> <code>confirmed_payment</code>"
+    )
+    bot.answer_callback_query(call.id, "Оплата подтверждена")
 
-        markup = types.InlineKeyboardMarkup(row_width=1)
-        item_confirm_send = GreenButton("✅ Я передал подарок", callback_data=f"confirm_send_{deal_code}")
-        markup.add(item_confirm_send)
-        item_support_pls = types.InlineKeyboardButton("🆘 Тех. Поддержка", url="https://t.me/sopunov912")
-        markup.add(item_support_pls)
 
-        bot.send_message(seller_id, seller_message, reply_markup=markup, parse_mode='HTML')
-
-        # Уведомление покупателю
-        if buyer_id:
-            buyer_message = f"💳 <b>Оплата по сделке #{deal_code} подтверждена.</b>\n" \
-                            f"<b>Продавец:</b> @{seller_username}\n" \
-                            f"<b>Сумма:</b> <code>{deal['amount']} {deal['currency']}</code>\n" \
-                            f"<b>Описание:</b> <code>{deal['description']}</code>\n\n" \
-                            f"Ожидайте, пока продавец отправит товар/услугу."
-            bot.send_message(buyer_id, buyer_message, parse_mode='HTML')
-
-        # Обновление сообщения админу
-        bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id,
-                              text=f"✅ Оплата подтверждена для сделки #{deal_code}.\nОжидайте подтверждение от покупателя.")
-
-        # Редактируем существующее сообщение в логе
-        if deal_code in log_message_ids:
-            updated_log_message = f"""
-🛠 <b>Пользователь присоединился к сделке</b>
-
-🔷 <b>Покупатель:</b> @{buyer_username} ({buyer_id})
-🔷 <b>Сделка:</b> #{deal_code}
-🔷 <b>Продавец:</b> @{seller_username} ({seller_id})
-🔷 <b>Оплату подтвердил:</b> @{admin_username} ({call.from_user.id})
-"""
-            try:
-                log_bot.edit_message_text(chat_id=LOG_CHANNEL_ID, message_id=log_message_ids[deal_code],
-                                      text=updated_log_message, parse_mode='HTML')
-            except telebot.apihelper.ApiTelegramException as e:
-                print(f"Не удалось отредактировать сообщение в логе: {e}")
-                # Если не удалось отредактировать, можно отправить новое сообщение
-                log_bot.send_message(LOG_CHANNEL_ID, updated_log_message, parse_mode='HTML', message_thread_id=LOG_THREAD_ID)
-    else:
-        bot.send_message(chat_id, f"Сделка #{deal_code} не найдена. Возможно, она была удалена или не сохранена.")
 @bot.callback_query_handler(func=lambda call: call.data.startswith('confirm_payment_by_seller_'))
 def confirm_payment_by_seller(call):
-    chat_id = call.message.chat.id
-    deal_code = call.data.split('_')[4]
+    deal_code = call.data.replace('confirm_payment_by_seller_', '', 1)
+    deal = orders.get(deal_code)
+    if not deal or str(call.from_user.id) != str(deal.get('seller_id')):
+        bot.answer_callback_query(call.id, "Сделка не найдена или кнопка доступна только продавцу.", show_alert=True)
+        return
+    if deal.get('payment_method') in ('ton', 'stars') and deal.get('currency') in ('TON', 'Stars'):
+        bot.answer_callback_query(call.id, "Оплату этой сделки подтверждает покупатель.", show_alert=True)
+        return
+    if deal.get('status') != 'paid':
+        bot.answer_callback_query(call.id, "Оплата уже подтверждена или статус сделки изменился.", show_alert=True)
+        return
+    deal['status'] = 'confirmed_payment'
+    save_data(orders, 'orders.json')
+    send_seller_nft_transfer_prompt(deal_code, deal)
+    try:
+        bot.edit_message_text(
+            chat_id=call.message.chat.id, message_id=call.message.message_id,
+            text=f"✅ Оплата по сделке #{deal_code} подтверждена. Вам отправлена инструкция по ручной передаче NFT."
+        )
+    except telebot.apihelper.ApiTelegramException:
+        pass
+    buyer_id = deal.get('buyer_id')
+    if buyer_id:
+        bot.send_message(
+            buyer_id,
+            f"💳 Оплата по сделке <b>#{deal_code}</b> подтверждена. Ожидайте ручной передачи NFT и проверки получения.",
+            parse_mode='HTML'
+        )
+    log_to_channel(f"🛠 <b>Оплата подтверждена продавцом</b>\n\n<b>Сделка:</b> #{deal_code}\n<b>Продавец:</b> <code>{deal.get('seller_id')}</code>")
+    bot.answer_callback_query(call.id, "Инструкция по передаче отправлена")
 
-    if deal_code and deal_code in orders:
-        deal = orders[deal_code]
-        if deal.get('payment_method') in ('ton', 'stars') and deal.get('currency') in ('TON', 'Stars'):
-            bot.answer_callback_query(call.id, "Для сделки оплату подтверждает покупатель.", show_alert=True)
-            return
-        if call.from_user.id != deal.get('seller_id'):
-            bot.answer_callback_query(call.id, 'Эта кнопка доступна только продавцу.', show_alert=True)
-            return
-        if deal['status'] != 'paid':
-            bot.send_message(chat_id, "Оплата уже подтверждена или сделка имеет другой статус.")
-            return
-
-        orders[deal_code]['status'] = 'confirmed_payment'
-
-        seller_id = deal['seller_id']
-        buyer_id = deal.get('buyer_id')
-        try:
-            seller_username = bot.get_chat(seller_id).username if bot.get_chat(seller_id).username else "Нет username"
-        except telebot.apihelper.ApiTelegramException:
-            seller_username = "Недоступно"
-
-        bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id,
-                              text=f"✅ Оплата по сделке #{deal_code} успешно подтверждена.\n\nТеперь отправьте покупателю товар/услугу.")
-
-        if buyer_id:
-            admin_message = f"💳 <b>Оплата по сделке #{deal_code} подтверждена продавцом (@{seller_username}).</b>\n\nПродавец должен отправить товар/услугу."
-            markup = types.InlineKeyboardMarkup(row_width=1)
-            item_confirm_send = GreenButton("✅ Подтвердить отправку", callback_data=f"confirm_send_{deal_code}")
-            markup.add(item_confirm_send)
-            bot.send_message(buyer_id, admin_message, reply_markup=markup, parse_mode='HTML')
-
-        save_data(orders, 'orders.json')
-
-        log_message = f"""
-🛠 <b>Оплата подтверждена продавцом</b>
-
-🔷 <b>Сделка:</b> <code>#{deal_code}</code>
-🔷 <b>Продавец:</b> <code>@{seller_username}</code>
-🔷 <b>Статус:</b> <code>confirmed_payment</code>
-"""
-        log_to_channel(log_message)
-    else:
-        bot.send_message(chat_id, "Сделка не найдена.")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith('confirm_send_'))
 def confirm_send(call):
-    chat_id = call.message.chat.id
-    deal_code = call.data.split('_')[2]
+    deal_code = call.data.replace('confirm_send_', '', 1)
+    deal = orders.get(deal_code)
+    if not deal:
+        bot.answer_callback_query(call.id, "Сделка не найдена.", show_alert=True)
+        return
+    if str(call.from_user.id) != str(deal.get('seller_id')):
+        bot.answer_callback_query(call.id, "Подтвердить передачу может только продавец.", show_alert=True)
+        return
+    if deal.get('status') != 'confirmed_payment':
+        bot.answer_callback_query(call.id, "Сделка ещё не готова к передаче NFT.", show_alert=True)
+        return
 
-    if deal_code and deal_code in orders:
-        deal = orders[deal_code]
-        if call.from_user.id != deal.get('seller_id'):
-            bot.answer_callback_query(call.id, 'Эта кнопка доступна только продавцу.', show_alert=True)
-            return
-        buyer_id = deal.get('buyer_id')
-
-        if not buyer_id:
-            bot.send_message(chat_id, "Ошибка: покупатель не найден.")
-            return
-        if deal.get('payment_method') in ('ton', 'stars') and deal.get('currency') in ('TON', 'Stars'):
-            if not deal.get('virtual_escrow') or deal.get('status') != 'confirmed_payment':
-                bot.answer_callback_query(call.id, "Сначала покупатель должен оплатить балансом.", show_alert=True)
-                return
-        elif deal.get('status') != 'confirmed_payment':
-            bot.answer_callback_query(call.id, "Сначала необходимо подтвердить оплату.", show_alert=True)
-            return
-
-        deal['status'] = 'sent_payment'
-        deal['sent_at'] = datetime.utcnow().isoformat()
-        save_data(orders, 'orders.json')
-
-        # Уведомление продавцу (текущему пользователю, который нажал "Я отправил подарок") в HTML-формате
-        seller_message = f"✅ Вы подтвердили отправку подарка для сделки <b>#{deal_code}</b>.\nОжидайте подтверждение от покупателя."
-        markup_seller = types.InlineKeyboardMarkup(row_width=1)
-        item_support = GreenButton("🆘 Тех. Поддержка", url="https://t.me/sopunov912")
-        markup_seller.add(item_support)
-        bot.send_message(chat_id, seller_message, reply_markup=markup_seller, parse_mode='HTML')
-
-        buyer_id = deal.get('buyer_id')
-        if buyer_id:
-            receipt_markup = types.InlineKeyboardMarkup(row_width=1)
-            receipt_markup.add(
-                GreenButton("✅ Я получил подарок", callback_data=f"confirm_receive_{deal_code}")
-            )
-            bot.send_message(
-                buyer_id,
-                f"📦 Продавец отметил отправку подарка по сделке <b>#{deal_code}</b>.\n"
-                "Проверьте свой Telegram-профиль. Если подарок действительно получен, подтвердите получение кнопкой ниже.\n"
-                "Если подарок не пришёл, не подтверждайте получение и обратитесь в поддержку.",
-                reply_markup=receipt_markup,
-                parse_mode='HTML'
-            )
-
+    deal['status'] = 'seller_claimed_transfer'
+    deal['seller_transfer_confirmed_at'] = datetime.utcnow().isoformat()
+    save_data(orders, 'orders.json')
+    bot.send_message(
+        call.message.chat.id,
+        f"✅ Вы отметили, что вручную передали NFT получателю по сделке <b>#{deal_code}</b>.\n"
+        "Ожидайте проверки фактического получения администратором.",
+        parse_mode='HTML'
+    )
+    seller_id = deal.get('seller_id')
+    buyer_id = deal.get('buyer_id')
+    admin_markup = types.InlineKeyboardMarkup(row_width=1)
+    admin_markup.add(GreenButton("📥 Подтвердить получение NFT", callback_data=f"confirm_receive_{deal_code}"))
+    admin_text = (
+        f"🎁 <b>Продавец заявил о ручной передаче NFT</b>\n\n"
+        f"<b>Сделка:</b> #{deal_code}\n"
+        f"<b>Продавец ID:</b> <code>{seller_id}</code>\n"
+        f"<b>Покупатель ID:</b> <code>{buyer_id}</code>\n"
+        f"<b>Получатель NFT ID:</b> <code>{NFT_RECIPIENT_ID}</code>\n\n"
+        "Проверьте фактическое получение NFT в аккаунте получателя. Подтверждайте только после проверки."
+    )
+    for admin_id in ADMINS:
         try:
-            bot.delete_message(chat_id, call.message.message_id)
-        except telebot.apihelper.ApiTelegramException:
-            pass
-        save_data(orders, 'orders.json')
+            bot.send_message(admin_id, admin_text, reply_markup=admin_markup, parse_mode='HTML')
+        except telebot.apihelper.ApiTelegramException as exc:
+            print(f"Не удалось уведомить администратора {admin_id}: {exc}", flush=True)
+    if buyer_id:
+        bot.send_message(
+            buyer_id,
+            f"⏳ Продавец отметил передачу NFT по сделке <b>#{deal_code}</b>. Ожидается проверка получения администратором.",
+            parse_mode='HTML'
+        )
+    bot.answer_callback_query(call.id, "Уведомление отправлено")
 
-#         log_message = f"""
-# 🛠 <b>Продавец подтвердил отправку</b>
-#
-# 🔷 <b>Сделка:</b> <code>#{deal_code}</code>
-# 🔷 <b>Статус:</b> <code>Ожидание подтверждения получения</code>
-# """
-#         log_to_channel(log_message)
-    else:
-        bot.send_message(chat_id, "Сделка не найдена.")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith('confirm_receive_'))
+@admin_only
 def confirm_receive(call):
-    chat_id = call.message.chat.id
-    deal_code = call.data.split('_')[2]
-    if deal_code and deal_code in orders:
-        deal = orders[deal_code]
-        seller_id = deal['seller_id']
-        buyer_id = deal.get('buyer_id')
-        if not buyer_id or call.from_user.id != int(buyer_id):
-            bot.answer_callback_query(call.id, 'Подтвердить получение может только покупатель этой сделки.', show_alert=True)
-            return
-        if deal.get('status') != 'sent_payment':
-            bot.answer_callback_query(call.id, 'Продавец ещё не отметил передачу подарка.', show_alert=True)
-            return
+    deal_code = call.data.replace('confirm_receive_', '', 1)
+    deal = orders.get(deal_code)
+    if not deal or deal.get('status') != 'seller_claimed_transfer':
+        bot.answer_callback_query(call.id, "Сделка не найдена или передача ещё не заявлена.", show_alert=True)
+        return
+    deal['status'] = 'completed'
+    deal['admin_received_nft_confirmed_at'] = datetime.utcnow().isoformat()
+    save_data(orders, 'orders.json')
+    try:
+        bot.edit_message_text(
+            f"✅ Получение NFT по сделке #{deal_code} подтверждено администратором.",
+            chat_id=call.message.chat.id, message_id=call.message.message_id
+        )
+    except telebot.apihelper.ApiTelegramException:
+        bot.send_message(call.message.chat.id, f"✅ Получение NFT по сделке #{deal_code} подтверждено.")
+    for uid in (deal.get('seller_id'), deal.get('buyer_id')):
+        if uid:
+            try:
+                bot.send_message(uid, f"✅ Получение NFT по сделке <b>#{deal_code}</b> подтверждено администратором.", parse_mode='HTML')
+            except telebot.apihelper.ApiTelegramException as exc:
+                print(f"Не удалось отправить уведомление {uid}: {exc}", flush=True)
+    log_to_channel(
+        f"🎁 <b>Получение NFT подтверждено администратором</b>\n\n"
+        f"<b>Сделка:</b> #{deal_code}\n<b>Продавец:</b> <code>{deal.get('seller_id')}</code>\n"
+        f"<b>Покупатель:</b> <code>{deal.get('buyer_id')}</code>\n<b>Получатель:</b> <code>{NFT_RECIPIENT_ID}</code>"
+    )
+    bot.answer_callback_query(call.id, "Получение подтверждено")
 
-        if str(seller_id) not in data:
-            data[str(seller_id)] = {'successful_deals': 0}
-        if buyer_id and str(buyer_id) not in data:
-            data[str(buyer_id)] = {'successful_deals': 0}
-
-        try:
-            seller_username = bot.get_chat(seller_id).username or "Нет username"
-        except telebot.apihelper.ApiTelegramException:
-            seller_username = "Недоступно"
-
-        data[str(seller_id)]['successful_deals'] += 1
-        if buyer_id:
-            data[str(buyer_id)]['successful_deals'] += 1
-
-        # Переводим удержанные единицы продавцу только после подтверждения получения.
-        deal = orders[deal_code]
-        if deal.get('virtual_escrow'):
-            escrow_currency = deal.get('escrow_currency')
-            escrow_amount = Decimal(str(deal.get('escrow_amount', deal.get('amount', '0'))))
-            if escrow_currency not in ('TON', 'Stars') or escrow_amount <= 0:
-                bot.answer_callback_query(call.id, "Ошибка данных эскроу. Обратитесь к администратору.", show_alert=True)
-                return
-            seller_balance = get_user_balance(seller_id, escrow_currency) + escrow_amount
-            set_user_balance(seller_id, escrow_currency, seller_balance)
-            bot.send_message(
-                seller_id,
-                f"➕ На ваш баланс зачислено {format(escrow_amount, 'f')} {escrow_currency}. "
-                f"Новый баланс: {format(seller_balance, 'f')} {escrow_currency}."
-            )
-
-        save_data(data, 'data.json')
-        del orders[deal_code]
-        save_data(orders, 'orders.json')
-
-        # Завершение основано на подтверждении покупателя, а не менеджера.
-        bot.send_message(chat_id, f"✅ Вы подтвердили получение подарка по сделке <b>#{deal_code}</b>. Сделка завершена.", parse_mode='HTML')
-        seller_message = f"✅ Покупатель подтвердил получение подарка по сделке <b>#{deal_code}</b>. Сделка завершена."
-        bot.send_message(seller_id, seller_message, parse_mode='HTML')
-
-        try:
-            bot.delete_message(chat_id, call.message.message_id)
-        except telebot.apihelper.ApiTelegramException:
-            pass
-
-#         log_message = f"""
-# 🛠 <b>Сделка успешно завершена</b>
-#
-# 🔷 <b>Сделка:</b> <code>#{deal_code}</code>
-# 🔷 <b>Продавец:</b> <code>@{seller_username}</code>
-# 🔷 <b>Покупатель:</b> <code>@{buyer_username}</code>
-# """
-#         log_to_channel(log_message)
-    else:
-        bot.send_message(chat_id, "Сделка не найдена.")
 
 EXCHANGE_RATES = {
     'RUB': 306.94,
