@@ -561,8 +561,8 @@ def create_deal(call):
 
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(
-        GreenButton("🟢 Я продавец", callback_data='role_seller'),
-        GreenButton("🔵 Я покупатель", callback_data='role_buyer'),
+        GreenButton("🔷 Я продавец", callback_data='role_seller'),
+        GreenButton("💠 Я покупатель", callback_data='role_buyer'),
         GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu')
     )
     bot.answer_callback_query(call.id)
@@ -570,8 +570,8 @@ def create_deal(call):
         chat_id=chat_id,
         message_id=call.message.message_id,
         text="🤝 <b>Выберите свою роль в сделке:</b>\n\n"
-             "🟢 <b>Продавец</b> — создаёт предложение и отправляет ссылку покупателю.\n"
-             "🔵 <b>Покупатель</b> — вводит ссылку или код уже созданной сделки.",
+             "🔷 <b>Продавец</b> — создаёт сделку и приглашает покупателя по ссылке.\n"
+             "💠 <b>Покупатель</b> — тоже может создать сделку и пригласить продавца.",
         parse_mode='HTML', reply_markup=markup
     )
 
@@ -1686,8 +1686,10 @@ def confirm_cancel(call):
     if not deal:
         bot.answer_callback_query(call.id, "Сделка не найдена.", show_alert=True)
         return
-    if call.from_user.id != int(deal.get('seller_id', 0)):
-        bot.answer_callback_query(call.id, "Отменить сделку может только продавец.", show_alert=True)
+    creator_role = deal.get('creator_role', 'seller')
+    creator_id = deal.get('seller_id') if creator_role == 'seller' else deal.get('buyer_id')
+    if not creator_id or call.from_user.id != int(creator_id):
+        bot.answer_callback_query(call.id, "Отменить сделку может только её создатель.", show_alert=True)
         return
     if deal.get('status') == 'sent_payment':
         bot.answer_callback_query(call.id, "Товар уже отмечен как отправленный. Для отмены обратитесь в поддержку.", show_alert=True)
