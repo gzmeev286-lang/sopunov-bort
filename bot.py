@@ -634,9 +634,24 @@ def process_buyer_deal_code(message):
 @bot.callback_query_handler(func=lambda call: call.data == 'deal_ton')
 def deal_ton(call):
     chat_id = call.message.chat.id
+    user_id = call.from_user.id
+    role = user_data.setdefault(chat_id, {}).get('role', 'seller')
+    if role == 'seller' and not data.get(str(user_id), {}).get('ton'):
+        markup = types.InlineKeyboardMarkup(row_width=1)
+        markup.add(GreenButton("💎 Добавить TON-кошелёк", callback_data='add_ton_wallet'))
+        markup.add(GreenButton("🔙 Назад", callback_data='create_deal'))
+        bot.answer_callback_query(call.id)
+        edit_screen_text(
+            chat_id=chat_id, message_id=call.message.message_id,
+            text="❌ <b>Сначала добавьте TON-кошелёк в разделе «Реквизиты».</b>\n\n"
+                 "Он будет показан покупателю в карточке сделки.",
+            parse_mode='HTML', reply_markup=markup
+        )
+        return
+
     user_states[chat_id] = 'waiting_for_deal_amount'
     user_data.setdefault(chat_id, {}).update({
-        'role': user_data.get(chat_id, {}).get('role', 'seller'), 'currency': 'TON', 'payment_method': 'ton'
+        'role': role, 'currency': 'TON', 'payment_method': 'ton'
     })
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
@@ -645,9 +660,10 @@ def deal_ton(call):
         chat_id=chat_id, message_id=call.message.message_id,
         text="💼 <b>Создание сделки</b>\n\n"
              "💎 Введите сумму в TON, например: <code>5.5</code>\n"
-             "<i>Оплата подтверждается администратором после ручной проверки.</i>",
+             "<i>После фактической оплаты отметьте её в сделке — администратор проверит поступление вручную.</i>",
         parse_mode='HTML', reply_markup=markup
     )
+
 
 @bot.callback_query_handler(func=lambda call: call.data == 'deal_card')
 def deal_card(call):
