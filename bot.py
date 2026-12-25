@@ -1373,13 +1373,42 @@ def process_deal_description(message):
 
         bot_username = bot.get_me().username
         deal_link = f"https://t.me/{bot_username}?start={deal_code}"
+        # Разделяем название подарка и реальную ссылку NFT из введённого текста.
+        description_lines = [line.strip() for line in description.splitlines() if line.strip()]
+        nft_url = next(
+            (line for line in description_lines
+             if line.startswith(("https://t.me/nft/", "http://t.me/nft/"))),
+            ""
+        )
+        nft_title = next(
+            (line for line in description_lines if line != nft_url),
+            ""
+        )
+        if not nft_title and nft_url:
+            nft_slug = nft_url.rstrip("/").split("/")[-1]
+            nft_title = nft_slug.rsplit("-", 1)[0].replace("-", " ")
+        if not nft_title:
+            nft_title = "NFT-подарок"
+        safe_nft_title = html.escape(nft_title)
         safe_description = html.escape(description)
+        safe_nft_url = html.escape(nft_url, quote=True)
         safe_amount = html.escape(str(current_user['deal_amount']))
         safe_currency = html.escape(str(current_user['currency']))
         joining_role = 'покупателю' if creator_role == 'seller' else 'продавцу'
+        if nft_url:
+            nft_link_line = (
+                f"🔗 <b>Ссылка на подарок:</b> "
+                f"<a href=\"{safe_nft_url}\">Открыть {safe_nft_title}</a>\n"
+                f"{safe_nft_url}"
+            )
+        else:
+            nft_link_line = (
+                "⚠️ <b>Ссылка на NFT не указана.</b> "
+                "Добавьте её в описании сделки, чтобы участники могли открыть подарок."
+            )
         deal_card_text = (
-            f"🖼️ <b>Карточка NFT — {safe_description}</b>\n"
-            f"🔗 <b>Ссылка на подарок:</b> {safe_description}\n\n"
+            f"🖼️ <b>Карточка NFT — {safe_nft_title}</b>\n"
+            f"{nft_link_line}\n\n"
             f"💰 <b>Сумма сделки:</b> {safe_amount} {safe_currency}"
         )
         successful_deal_message = (
