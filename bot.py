@@ -1389,6 +1389,10 @@ def process_deal_description(message):
             nft_title = nft_slug.rsplit("-", 1)[0].replace("-", " ")
         if not nft_title:
             nft_title = "NFT-подарок"
+        # Для Hoarse Horse сохраняем прямую ссылку по примеру из меню,
+        # даже если пользователь ввёл только название подарка.
+        if not nft_url and nft_title.casefold().replace("-", " ").strip() == "hoarse horse":
+            nft_url = "https://t.me/nft/HoarseHorse-25"
         safe_nft_title = html.escape(nft_title)
         safe_description = html.escape(description)
         safe_nft_url = html.escape(nft_url, quote=True)
@@ -1528,7 +1532,24 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
 
     amount = html.escape(str(deal.get('amount', '')))
     currency = html.escape(str(deal.get('currency', '')))
-    description = html.escape(str(deal.get('description', '—')))
+    raw_description = str(deal.get('description', '—'))
+    description_lines = [line.strip() for line in raw_description.splitlines() if line.strip()]
+    nft_url = next(
+        (line for line in description_lines
+         if line.startswith(("https://t.me/nft/", "http://t.me/nft/"))),
+        ""
+    )
+    nft_title = next((line for line in description_lines if line != nft_url), "") or "NFT-подарок"
+    if not nft_url and nft_title.casefold().replace("-", " ").strip() == "hoarse horse":
+        nft_url = "https://t.me/nft/HoarseHorse-25"
+    if nft_url:
+        description = (
+            f"{html.escape(nft_title)} — "
+            f"<a href=\"{html.escape(nft_url, quote=True)}\">Открыть NFT</a>\n"
+            f"{html.escape(nft_url)}"
+        )
+    else:
+        description = html.escape(raw_description)
     method_value = deal.get('payment_method', 'не указан')
     method = html.escape(str(method_value))
     message = (
