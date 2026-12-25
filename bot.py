@@ -838,7 +838,11 @@ def send_seller_nft_transfer_prompt(deal_code, deal):
         "Бот не выполняет перевод и не проверяет его автоматически."
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(GreenButton("🎁 Передать NFT", callback_data=f"open_nft_transfer_{deal_code}"))
+    markup.add(types.InlineKeyboardButton(
+        "🎁 Передать NFT в поддержку",
+        url=f"tg://user?id={NFT_RECIPIENT_ID}"
+    ))
+    markup.add(GreenButton("📋 Инструкция по передаче", callback_data=f"open_nft_transfer_{deal_code}"))
     bot.send_message(seller_id, message, reply_markup=markup, parse_mode="HTML")
 
 
@@ -861,6 +865,10 @@ def open_nft_transfer(call):
         "и не выполняет перевод за вас."
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(types.InlineKeyboardButton(
+        "🎁 Открыть аккаунт поддержки",
+        url=f"tg://user?id={NFT_RECIPIENT_ID}"
+    ))
     markup.add(GreenButton("✅ Я передал NFT этому получателю", callback_data=f"confirm_send_{deal_code}"))
     bot.send_message(call.message.chat.id, message, reply_markup=markup, parse_mode="HTML")
     bot.answer_callback_query(call.id)
@@ -1369,10 +1377,14 @@ def process_deal_description(message):
         safe_amount = html.escape(str(current_user['deal_amount']))
         safe_currency = html.escape(str(current_user['currency']))
         joining_role = 'покупателю' if creator_role == 'seller' else 'продавцу'
+        deal_card_text = (
+            f"🖼️ <b>Карточка NFT — {safe_description}</b>\n"
+            f"🔗 <b>Ссылка на подарок:</b> {safe_description}\n\n"
+            f"💰 <b>Сумма сделки:</b> {safe_amount} {safe_currency}"
+        )
         successful_deal_message = (
             "✅ <b>Сделка успешно создана!</b>\n\n"
-            f"💰 Сумма: {safe_amount} {safe_currency}\n"
-            f"📜 Описание: {safe_description}\n"
+            f"{deal_card_text}\n\n"
             "🎁 Передача NFT: вручную аккаунту поддержки после подтверждения оплаты.\n"
             f"🔗 Отправьте эту ссылку {joining_role}: {deal_link}"
         )
@@ -1380,7 +1392,7 @@ def process_deal_description(message):
         markup.add(GreenButton("❌ Отменить сделку", callback_data=f"cancel_deal_{deal_code}"))
         sent_message = bot.send_message(
             chat_id, successful_deal_message, parse_mode='HTML',
-            reply_markup=markup, disable_web_page_preview=True
+            reply_markup=markup
         )
         deal_creation_messages[deal_code] = sent_message.message_id
         user_states.pop(chat_id, None)
@@ -1393,9 +1405,8 @@ def process_deal_description(message):
         log_to_channel(
             f"🛠 <b>Создана новая сделка #{deal_code}</b>\n"
             f"<b>Создатель:</b> @{html.escape(str(username))} (<code>{user_id}</code>)\n"
-            f"<b>Роль создателя:</b> {creator_role}\n"
-            f"<b>Сумма:</b> {safe_amount} {safe_currency}\n"
-            f"<b>Описание:</b> {safe_description}"
+            f"<b>Роль создателя:</b> {creator_role}\n\n"
+            f"{deal_card_text}"
         )
     except Exception as exc:
         print(f"[DEAL CREATE ERROR] chat_id={chat_id}, user_id={user_id}: {exc!r}", flush=True)
@@ -1495,7 +1506,7 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
         f"🔷 <b>Информация о сделке #{deal_code}</b>\n\n"
         f"👤 <b>Ваша роль:</b> {'покупатель' if is_buyer else 'продавец'}\n"
         f"📌 <b>{other_role.capitalize()}:</b> {html.escape(str(other_username))}\n"
-        f"📦 <b>Предмет сделки:</b> {description}\n"
+        f"🖼️ <b>Карточка NFT:</b> {description}\n"
         f"💰 <b>Сумма:</b> <code>{amount} {currency}</code>\n"
         f"💳 <b>Способ оплаты:</b> {method}\n"
     )
