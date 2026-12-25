@@ -143,37 +143,44 @@ if isinstance(loaded_admins, list):
 def generate_deal_code():
     return ''.join(random.choices(string.ascii_lowercase + string.digits, k=10))
 
-def send_main_menu(chat_id):
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(
-        GreenButton("📝 Создать сделку", callback_data='create_deal'),
+def build_main_menu_markup():
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.row(
+        GreenButton("🔷 Войти по коду", callback_data='enter_deal_code'),
+        GreenButton("🔷 Создать сделку", callback_data='create_deal')
+    )
+    markup.row(
         GreenButton("💳 Реквизиты", callback_data='manage_details'),
+        GreenButton("📘 Мои сделки", callback_data='my_deals')
+    )
+    markup.row(
         GreenButton("💱 Обменник", callback_data='exchange'),
-        GreenButton("🔗 Реферальная ссылка", callback_data='referral_link'),
-        GreenButton("📖 Инструкция", callback_data='usage_guide'),
-        GreenButton("🔵 Поддержка", url="tg://user?id=8754670802")
+        GreenButton("🔗 Рефералы", callback_data='referral_link')
+    )
+    markup.row(GreenButton("🛟 Поддержка", url="tg://user?id=8754670802"))
+    return markup
+
+
+def main_menu_text():
+    return (
+        "🔷 <b>GIFT GARANT</b> 💠\n"
+        "<i>Надёжное сопровождение\nP2P-сделок</i>\n\n"
+        "✨ <b>Добро пожаловать!</b>\n\n"
+        "🤝 Gift Garant помогает\n"
+        "организовать P2P-сделку:\n"
+        "согласовать условия, выбрать\n"
+        "способ оплаты и отслеживать\n"
+        "каждый этап.\n\n"
+        "🛡️ Всё важное — в одном чате.\n\n"
+        "👇 Выберите действие:\n\n"
+        "💙 <i>Безопасность • Прозрачные\n"
+        "условия • Контроль сделки</i>"
     )
 
-    menu_text = (
-        "<b>🔷 GIFT GARANT 💠</b>\n"
-        "<i>P2P-гарант для сопровождения сделок</i>\n\n"
-        "Добро пожаловать! Здесь можно создать сделку между покупателем и продавцом, "
-        "указать сумму и согласовать способ оплаты. Бот помогает сохранить основные "
-        "условия и отправляет участникам уведомления о ходе сделки.\n\n"
-        "<b>📌 Как начать работу:</b>\n"
-        "1. Нажмите «Создать сделку».\n"
-        "2. Выберите свою роль — покупатель или продавец.\n"
-        "3. Укажите необходимые данные и согласуйте условия со второй стороной.\n"
-        "4. Проверяйте уведомления бота и статус сделки.\n\n"
-        "<b>🔹 Возможности GIFT GARANT:</b>\n"
-        "• 📝 Создание и сопровождение сделок.\n"
-        "• 💳 Сохранение платёжных реквизитов.\n"
-        "• 🔔 Уведомления об изменениях статуса сделки.\n"
-        "• 🔗 Персональная реферальная ссылка.\n"
-        "• 🔵 Связь со службой поддержки.\n\n"
-        "<b>Выберите нужный раздел ниже:</b>"
-    )
 
+def send_main_menu(chat_id):
+    menu_text = main_menu_text()
+    markup = build_main_menu_markup()
     avatar_path = Path(__file__).resolve().parent / "ava.jpg"
     if avatar_path.is_file():
         try:
@@ -187,13 +194,12 @@ def send_main_menu(chat_id):
             return
         except Exception as exc:
             print(f"Не удалось отправить меню с ava.jpg: {exc}", flush=True)
-
     sent_message = bot.send_message(
         chat_id, menu_text, reply_markup=markup, parse_mode='HTML'
     )
     photo_message_ids[chat_id] = sent_message.message_id
-    
-        
+
+
 GUIDE_PAGES = [
     (
         "<b>📖 ИНСТРУКЦИЯ GIFT GARANT</b>\n"
@@ -365,6 +371,41 @@ def handle_referral(message, ref_code, user_id):
         data[str(user_id)]['referrer'] = referrer_id
     save_data(data, 'data.json')
 
+@bot.callback_query_handler(func=lambda call: call.data == 'my_deals')
+def my_deals(call):
+    user_id = call.from_user.id
+    user_deals = []
+    for code, deal in orders.items():
+        if str(deal.get('buyer_id')) == str(user_id) or str(deal.get('seller_id')) == str(user_id):
+            user_deals.append((code, deal))
+    user_deals.sort(key=lambda item: str(item[1].get('created_at', '')), reverse=True)
+    if not user_deals:
+        text_value = "📘 <b>Мои сделки</b>\n\nУ вас пока нет сохранённых активных сделок."
+    else:
+        lines = ["📘 <b>Мои сделки</b>", ""]
+        for code, deal in user_deals[:10]:
+            status = html.escape(str(deal.get('status', 'неизвестен')))
+            amount = html.escape(str(deal.get('amount', '—')))
+            currency = html.escape(str(deal.get('currency', '')))
+            role = "покупатель" if str(deal.get('buyer_id')) == str(user_id) else "продавец"
+            lines.append(
+                f"🔹 <b>#{html.escape(str(code))}</b> · {role}\n"
+                f"Сумма: <code>{amount} {currency}</code>\n"
+                f"Статус: <code>{status}</code>"
+            )
+        text_value = "\n\n".join(lines)
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
+    bot.answer_callback_query(call.id)
+    edit_screen_text(
+        text_value,
+        chat_id=call.message.chat.id,
+        message_id=call.message.message_id,
+        parse_mode='HTML',
+        reply_markup=markup
+    )
+
+
 @bot.callback_query_handler(func=lambda call: call.data == 'referral_link')
 def referral_link(call):
     chat_id = call.message.chat.id
@@ -491,6 +532,25 @@ def process_card(message):
                              text=f"<b>💳 Ваши текущие реквизиты карты:</b> <code>{card_details}</code>\n\n"
                                      "Отправьте новые реквизиты для изменения или нажмите кнопку ниже для возврата в меню.",
                              parse_mode='HTML', reply_markup=markup)
+
+@bot.callback_query_handler(func=lambda call: call.data == 'enter_deal_code')
+def enter_deal_code(call):
+    chat_id = call.message.chat.id
+    user_data[chat_id] = {'role': 'buyer'}
+    user_states[chat_id] = 'waiting_for_buyer_deal_code'
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
+    bot.answer_callback_query(call.id)
+    edit_screen_text(
+        "🔷 <b>Вход в сделку</b>\n\n"
+        "Отправьте код сделки или ссылку Gift Garant.\n"
+        "Например: <code>abcdefgh12</code>",
+        chat_id=chat_id,
+        message_id=call.message.message_id,
+        parse_mode='HTML',
+        reply_markup=markup
+    )
+
 
 @bot.callback_query_handler(func=lambda call: call.data == 'create_deal')
 def create_deal(call):
@@ -2004,37 +2064,8 @@ def reject_topup(call):
 def back_to_menu(call):
     chat_id = call.message.chat.id
     user_states.pop(chat_id, None)
-
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(
-        GreenButton("📝 Создать сделку", callback_data='create_deal'),
-        GreenButton("💳 Реквизиты", callback_data='manage_details'),
-        GreenButton("💱 Обменник", callback_data='exchange'),
-        GreenButton("🔗 Реферальная ссылка", callback_data='referral_link'),
-        GreenButton("📖 Инструкция", callback_data='usage_guide'),
-        GreenButton("🔵 Поддержка", url="tg://user?id=8754670802")
-    )
-
-    menu_text = (
-        "<b>🔷 GIFT GARANT 💠</b>\n"
-        "<i>P2P-гарант для сопровождения сделок</i>\n\n"
-        "Добро пожаловать! Здесь можно создать сделку между покупателем и продавцом, "
-        "указать сумму и согласовать способ оплаты. Бот помогает сохранить основные "
-        "условия и отправляет участникам уведомления о ходе сделки.\n\n"
-        "<b>📌 Как начать работу:</b>\n"
-        "1. Нажмите «Создать сделку».\n"
-        "2. Выберите свою роль — покупатель или продавец.\n"
-        "3. Укажите необходимые данные и согласуйте условия со второй стороной.\n"
-        "4. Проверяйте уведомления бота и статус сделки.\n\n"
-        "<b>🔹 Возможности GIFT GARANT:</b>\n"
-        "• 📝 Создание и сопровождение сделок.\n"
-        "• 💳 Сохранение платёжных реквизитов.\n"
-        "• 🔔 Уведомления об изменениях статуса сделки.\n"
-        "• 🔗 Персональная реферальная ссылка.\n"
-        "• 🔵 Связь со службой поддержки.\n\n"
-        "<b>Выберите нужный раздел ниже:</b>"
-    )
-
+    menu_text = main_menu_text()
+    markup = build_main_menu_markup()
     menu_message_id = photo_message_ids.get(chat_id, call.message.message_id)
     try:
         edit_screen_text(
@@ -2046,11 +2077,7 @@ def back_to_menu(call):
         )
         photo_message_ids[chat_id] = menu_message_id
     except telebot.apihelper.ApiTelegramException:
-        sent_message = bot.send_message(
-            chat_id, menu_text, reply_markup=markup, parse_mode='HTML'
-        )
-        photo_message_ids[chat_id] = sent_message.message_id
-
+        send_main_menu(chat_id)
     bot.answer_callback_query(call.id)
 
 
