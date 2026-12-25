@@ -120,6 +120,16 @@ def send_main_menu(chat_id):
     item7 = types.InlineKeyboardButton("📞 Поддержка", url="https://t.me/sopunov912")
     markup.add(item1, item2, item3, item4, item5, item6, item7)
 
+    # Показываем фирменную аватарку отдельным сообщением, чтобы меню
+    # оставалось текстовым и его можно было обновлять через edit_message_text.
+    avatar_path = Path(__file__).resolve().parent / "ava.jpg"
+    if avatar_path.is_file():
+        try:
+            with avatar_path.open("rb") as avatar:
+                bot.send_photo(chat_id, avatar)
+        except Exception as exc:
+            print(f"Не удалось отправить ava.jpg: {exc}", flush=True)
+
     sent_message = bot.send_message(
         chat_id,
         "<b>Добро пожаловать в Gift Garant – надежный P2P-гарант</b>\n\n"
