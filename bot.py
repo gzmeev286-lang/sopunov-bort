@@ -18,10 +18,10 @@ from pathlib import Path
 
 
 class GreenButton(types.InlineKeyboardButton):
-    """Inline-кнопка зелёного цвета (style='success', Bot API 9.4+)."""
+    """Кнопка в фирменном синем стиле Telegram (Bot API 9.4+)."""
     def to_dict(self):
         d = super().to_dict()
-        d['style'] = 'success'
+        d['style'] = 'primary'
         return d
 
     def to_json(self):
@@ -111,17 +111,18 @@ def generate_deal_code():
 
 def send_main_menu(chat_id):
     markup = types.InlineKeyboardMarkup(row_width=1)
-    item1 = GreenButton("📩 Управление реквизитами", callback_data='manage_details')
-    item2 = GreenButton("📝 Создать сделку", callback_data='create_deal')
-    item3 = GreenButton("💱 Обменник", callback_data='exchange')
-    item4 = GreenButton("🔗 Реферальная ссылка", callback_data='referral_link')
-    item5 = GreenButton("➕ Пополнить баланс", callback_data='topup_balance')
-    item6 = GreenButton("💰 Мой баланс", callback_data='show_balance')
-    item7 = types.InlineKeyboardButton("📞 Поддержка", url="https://t.me/sopunov912")
-    markup.add(item1, item2, item3, item4, item5, item6, item7)
+    markup.add(
+        GreenButton("📝 Создать сделку", callback_data='create_deal'),
+        GreenButton("💳 Реквизиты", callback_data='manage_details'),
+        GreenButton("💱 Обменник", callback_data='exchange'),
+        GreenButton("🔗 Реферальная ссылка", callback_data='referral_link'),
+        GreenButton("➕ Пополнить баланс", callback_data='topup_balance'),
+        GreenButton("💰 Мой баланс", callback_data='show_balance'),
+        types.InlineKeyboardButton("💬 Поддержка", url="https://t.me/sopunov912")
+    )
 
-    # Показываем фирменную аватарку отдельным сообщением, чтобы меню
-    # оставалось текстовым и его можно было обновлять через edit_message_text.
+    # Фирменное изображение показывается отдельным сообщением;
+    # текстовое меню остаётся доступным для обновления кнопками.
     avatar_path = Path(__file__).resolve().parent / "ava.jpg"
     if avatar_path.is_file():
         try:
@@ -132,12 +133,13 @@ def send_main_menu(chat_id):
 
     sent_message = bot.send_message(
         chat_id,
-        "<b>Добро пожаловать в Gift Garant – надежный P2P-гарант</b>\n\n"
-        "<b>💼 Покупайте и продавайте всё что угодно – безопасно!</b>\n"
-        "Сделки с товарами и услугами, балансы TON и Stars.\n\n"
-        "🔹 Управление реквизитами\n"
-        "🔹 Реферальная система\n\n"
-        "Выберите нужный раздел ниже:",
+        "<b>🔷 GIFT GARANT 💠</b>\n"
+        "<i>P2P-гарант для безопасных сделок</i>\n\n"
+        "Покупайте и продавайте товары и услуги с понятным сопровождением сделки.\n\n"
+        "🔹 Создание и сопровождение сделок\n"
+        "🔹 Управление платёжными реквизитами\n"
+        "🔹 Баланс TON и Stars\n\n"
+        "<b>Выберите нужный раздел:</b>",
         reply_markup=markup,
         parse_mode='HTML'
     )
@@ -1864,22 +1866,24 @@ def back_to_menu(call):
     user_states.pop(chat_id, None)
 
     markup = types.InlineKeyboardMarkup(row_width=1)
-    item1 = GreenButton("📩 Управление реквизитами", callback_data='manage_details')
-    item2 = GreenButton("📝 Создать сделку", callback_data='create_deal')
-    item3 = GreenButton("💱 Обменник", callback_data='exchange')
-    item4 = GreenButton("🔗 Реферальная ссылка", callback_data='referral_link')
-    item5 = GreenButton("➕ Пополнить баланс", callback_data='topup_balance')
-    item6 = GreenButton("💰 Мой баланс", callback_data='show_balance')
-    item7 = types.InlineKeyboardButton("📞 Поддержка", url="https://t.me/sopunov912")
-    markup.add(item1, item2, item3, item4, item5, item6, item7)
+    markup.add(
+        GreenButton("📝 Создать сделку", callback_data='create_deal'),
+        GreenButton("💳 Реквизиты", callback_data='manage_details'),
+        GreenButton("💱 Обменник", callback_data='exchange'),
+        GreenButton("🔗 Реферальная ссылка", callback_data='referral_link'),
+        GreenButton("➕ Пополнить баланс", callback_data='topup_balance'),
+        GreenButton("💰 Мой баланс", callback_data='show_balance'),
+        types.InlineKeyboardButton("💬 Поддержка", url="https://t.me/sopunov912")
+    )
 
     menu_text = (
-        "<b>Добро пожаловать в Gift Garant – надежный P2P-гарант</b>\n\n"
-        "<b>💼 Покупайте и продавайте всё что угодно – безопасно!</b>\n"
-        "Сделки с товарами и услугами, балансы TON и Stars.\n\n"
-        "🔹 Управление реквизитами\n"
-        "🔹 Реферальная система\n\n"
-        "Выберите нужный раздел ниже:"
+        "<b>🔷 GIFT GARANT 💠</b>\n"
+        "<i>P2P-гарант для безопасных сделок</i>\n\n"
+        "Покупайте и продавайте товары и услуги с понятным сопровождением сделки.\n\n"
+        "🔹 Создание и сопровождение сделок\n"
+        "🔹 Управление платёжными реквизитами\n"
+        "🔹 Баланс TON и Stars\n\n"
+        "<b>Выберите нужный раздел:</b>"
     )
 
     menu_message_id = photo_message_ids.get(chat_id, call.message.message_id)
