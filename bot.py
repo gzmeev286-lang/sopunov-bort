@@ -1009,8 +1009,7 @@ def exchange_menu(call):
     markup.add(GreenButton("🔙 Вернуться в меню", callback_data='back_to_menu'))
     edit_screen_text(
         "💱 <b>Обменник временно отключён</b>\n\n"
-        "В Gift Garant TON и Stars используются только как единицы внутри бота. "
-        "Обмен на реальные деньги и криптовалютные переводы не выполняются.",
+        "Обменник временно недоступен. Оплата по сделкам проверяется администратором вручную.",
         chat_id=call.message.chat.id, message_id=call.message.message_id,
         parse_mode='HTML', reply_markup=markup
     )
@@ -1517,7 +1516,7 @@ def confirm_exit(call):
     if call.from_user.id != int(deal.get('buyer_id', 0)):
         bot.answer_callback_query(call.id, "Покинуть сделку может только покупатель.", show_alert=True)
         return
-    if deal.get('virtual_escrow') or deal.get('status') != 'open':
+    if deal.get('status') != 'open':
         bot.answer_callback_query(call.id, "После оплаты выйти из сделки нельзя. Обратитесь к поддержке для отмены и возврата.", show_alert=True)
         return
 
