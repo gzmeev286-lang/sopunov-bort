@@ -857,7 +857,7 @@ def send_seller_nft_transfer_prompt(deal_code, deal):
         "Бот не выполняет перевод и не проверяет его автоматически."
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(GreenButton("🎁 Передача NFT", callback_data=f"open_nft_transfer_{deal_code}"))
+    markup.add(GreenButton("🎁 Передать NFT", callback_data=f"open_nft_transfer_{deal_code}"))
     bot.send_message(seller_id, message, reply_markup=markup, parse_mode="HTML")
 
 
