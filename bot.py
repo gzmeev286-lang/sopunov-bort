@@ -821,6 +821,25 @@ def confirm_receive(call):
         return
     deal['status'] = 'completed'
     deal['admin_received_nft_confirmed_at'] = datetime.utcnow().isoformat()
+
+    # Если покупатель оплатил внутренним балансом, зачисляем удержанную сумму продавцу
+    # только после подтверждения фактического получения NFT администратором.
+    if deal.get('virtual_escrow'):
+        escrow_currency = deal.get('escrow_currency')
+        escrow_amount = Decimal(str(deal.get('escrow_amount', deal.get('amount', '0'))))
+        if escrow_currency not in ('TON', 'Stars') or escrow_amount <= 0:
+            bot.answer_callback_query(call.id, "Ошибка данных эскроу. Обратитесь к администратору.", show_alert=True)
+            return
+        seller_id = int(deal.get('seller_id'))
+        seller_balance = get_user_balance(seller_id, escrow_currency) + escrow_amount
+        set_user_balance(seller_id, escrow_currency, seller_balance)
+        bot.send_message(
+            seller_id,
+            f"➕ После подтверждения получения NFT на ваш баланс зачислено "
+            f"{format(escrow_amount, 'f')} {escrow_currency}. "
+            f"Новый баланс: {format(seller_balance, 'f')} {escrow_currency}."
+        )
+
     save_data(orders, 'orders.json')
     try:
         bot.edit_message_text(
@@ -1475,15 +1494,7 @@ def confirm_payment(call):
     except telebot.apihelper.ApiTelegramException:
         pass
 
-    seller_markup = types.InlineKeyboardMarkup(row_width=1)
-    seller_markup.add(GreenButton("✅ Подтвердить отправку товара", callback_data=f"confirm_send_{deal_code}"))
-    bot.send_message(
-        seller_id,
-        f"💰 Покупатель оплатил сделку #{deal_code} средствами.\n"
-        f"Сумма удержана в эскроу: {format(amount, 'f')} {currency} {symbol}.\n"
-        "После отправки товара нажмите кнопку ниже.",
-        reply_markup=seller_markup
-    )
+    send_seller_nft_transfer_prompt(deal_code, deal)
     log_to_channel(
         f"🛠 <b>оплата сделки</b>\n"
         f"Сделка: <code>#{deal_code}</code>\n"
