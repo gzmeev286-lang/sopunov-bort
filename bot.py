@@ -840,7 +840,7 @@ def send_seller_nft_transfer_prompt(deal_code, deal):
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(types.InlineKeyboardButton(
-        "🎁 Передать NFT в поддержку",
+        "🎁 Передать NFT вручную",
         url=f"tg://user?id={NFT_RECIPIENT_ID}"
     ))
     markup.add(GreenButton("📋 Инструкция по передаче", callback_data=f"open_nft_transfer_{deal_code}"))
@@ -867,7 +867,7 @@ def open_nft_transfer(call):
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(types.InlineKeyboardButton(
-        "🎁 Открыть аккаунт поддержки",
+        "🎁 Перейти к получателю NFT",
         url=f"tg://user?id={NFT_RECIPIENT_ID}"
     ))
     markup.add(GreenButton("✅ Я передал NFT этому получателю", callback_data=f"confirm_send_{deal_code}"))
