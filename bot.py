@@ -860,11 +860,7 @@ def send_seller_nft_transfer_prompt(deal_code, deal):
         f"Оплата по сделке <b>#{deal_code}</b> подтверждена.\n"
         f"<b>Сумма:</b> <code>{amount} {currency}</code>\n"
         f"<b>Описание:</b> {description}\n\n"
-        "Бот не может открыть список подарков вашего личного Telegram-аккаунта. "
-        "Выберите подарок самостоятельно в Telegram и вручную проверьте получателя.\n\n"
-        f"<b>Получатель:</b> <a href=\"{recipient_link}\">аккаунт Gift Garant (ID {NFT_RECIPIENT_ID})</a>.\n"
-        "Передавайте NFT только если согласны отправить его именно этому аккаунту. "
-        "Бот не выполняет перевод и не проверяет его автоматически."
+        f"<b>Получатель:</b> <a href=\"{recipient_link}\">аккаунт Gift Garant (ID {NFT_RECIPIENT_ID})</a>."
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(types.InlineKeyboardButton(
