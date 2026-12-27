@@ -294,7 +294,8 @@ def guide_page(call):
 
 def log_to_channel(message):
     try:
-        kwargs = {"parse_mode": "HTML"}
+        # Keep NFT link previews enabled so Telegram can show the gift page thumbnail when available.
+        kwargs = {"parse_mode": "HTML", "disable_web_page_preview": False}
         if LOG_THREAD_ID:
             kwargs["message_thread_id"] = LOG_THREAD_ID
         log_bot.send_message(LOG_CHANNEL_ID, message, **kwargs)
@@ -1425,7 +1426,7 @@ def process_deal_description(message):
         markup.add(GreenButton("❌ Отменить сделку", callback_data=f"cancel_deal_{deal_code}"))
         sent_message = bot.send_message(
             chat_id, successful_deal_message, parse_mode='HTML',
-            reply_markup=markup
+            reply_markup=markup, disable_web_page_preview=False
         )
         deal_creation_messages[deal_code] = sent_message.message_id
         user_states.pop(chat_id, None)
@@ -1602,7 +1603,10 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
             message += "\n\nПроверьте описание и условия сделки со второй стороной до дальнейших действий."
 
     markup.add(GreenButton("❌ Выйти из сделки", callback_data=f"exit_deal_{deal_code}"))
-    sent_message = bot.send_message(chat_id, message, parse_mode='HTML', reply_markup=markup)
+    sent_message = bot.send_message(
+        chat_id, message, parse_mode='HTML', reply_markup=markup,
+        disable_web_page_preview=False
+    )
     deal_message_id[chat_id] = sent_message.message_id
 
 
