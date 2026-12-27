@@ -292,6 +292,34 @@ def guide_page(call):
     show_guide_page(call.message.chat.id, call.message.message_id, page)
 
 
+def nft_image_url(nft_url):
+    """Получает адрес изображения карточки NFT из ссылки Telegram."""
+    try:
+        parsed = urllib.parse.urlparse(nft_url)
+        if parsed.netloc.lower() not in ("t.me", "www.t.me") or not parsed.path.startswith("/nft/"):
+            return None
+        slug = parsed.path.rstrip("/").split("/")[-1]
+        if not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*-\d+", slug):
+            return None
+        return f"https://nft.fragment.com/gift/{slug.lower()}.webp"
+    except Exception:
+        return None
+
+
+def send_nft_card(sender, chat_id, nft_url, caption, reply_markup=None, message_thread_id=None):
+    """Отправляет изображение NFT с кликабельной ссылкой; при ошибке — текстовую карточку."""
+    image_url = nft_image_url(nft_url)
+    kwargs = {"parse_mode": "HTML", "reply_markup": reply_markup}
+    if message_thread_id:
+        kwargs["message_thread_id"] = message_thread_id
+    if image_url:
+        try:
+            return sender.send_photo(chat_id, photo=image_url, caption=caption, **kwargs)
+        except Exception as exc:
+            print(f"Не удалось отправить изображение NFT {nft_url}: {exc}", flush=True)
+    return sender.send_message(chat_id, caption, disable_web_page_preview=False, **kwargs)
+
+
 def log_to_channel(message):
     try:
         # Keep NFT link previews enabled so Telegram can show the gift page thumbnail when available.
@@ -1387,14 +1415,19 @@ def process_deal_description(message):
             f"{nft_link_line}\n\n"
             f"💰 <b>Сумма сделки:</b> {safe_amount} {safe_currency}"
         )
+        card_caption = (
+            f"🖼️ <b>Карточка NFT — {safe_nft_title}</b>\n"
+            f"<a href=\"{safe_nft_url}\">Открыть NFT в Telegram</a>\n"
+            f"💰 <b>Сумма сделки:</b> {safe_amount} {safe_currency}"
+        ) if nft_url else deal_card_text
         successful_deal_message = (
             "✅ <b>Сделка успешно создана!</b>\n\n"
-            f"{deal_card_text}\n\n"
-            "🎁 Передача NFT: вручную аккаунту поддержки после подтверждения оплаты.\n"
             f"🔗 Отправьте эту ссылку {joining_role}: {deal_link}"
         )
         markup = types.InlineKeyboardMarkup(row_width=1)
         markup.add(GreenButton("❌ Отменить сделку", callback_data=f"cancel_deal_{deal_code}"))
+        if nft_url:
+            send_nft_card(bot, chat_id, nft_url, card_caption)
         sent_message = bot.send_message(
             chat_id, successful_deal_message, parse_mode='HTML',
             reply_markup=markup, disable_web_page_preview=False
@@ -1407,12 +1440,19 @@ def process_deal_description(message):
             username = bot.get_chat(user_id).username or "Нет username"
         except Exception:
             username = "Недоступно"
-        log_to_channel(
+        log_header = (
             f"🛠 <b>Создана новая сделка #{deal_code}</b>\n"
             f"<b>Создатель:</b> @{html.escape(str(username))} (<code>{user_id}</code>)\n"
             f"<b>Роль создателя:</b> {creator_role}\n\n"
-            f"{deal_card_text}"
         )
+        if nft_url:
+            send_nft_card(
+                log_bot, LOG_CHANNEL_ID, nft_url, log_header + card_caption,
+                message_thread_id=LOG_THREAD_ID
+            )
+        else:
+            log_to_channel(log_header + deal_card_text)
+
     except Exception as exc:
         print(f"[DEAL CREATE ERROR] chat_id={chat_id}, user_id={user_id}: {exc!r}", flush=True)
         import traceback
@@ -1522,6 +1562,13 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
         )
     else:
         description = html.escape(raw_description)
+    if nft_url:
+        card_caption = (
+            f"🖼️ <b>Карточка NFT — {html.escape(nft_title)}</b>\n"
+            f"<a href=\"{html.escape(nft_url, quote=True)}\">Открыть NFT в Telegram</a>"
+        )
+        send_nft_card(bot, chat_id, nft_url, card_caption)
+
     method_value = deal.get('payment_method', 'не указан')
     method = html.escape(str(method_value))
     message = (
