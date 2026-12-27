@@ -812,21 +812,13 @@ def process_deal_amount(message):
 
     user_data.setdefault(chat_id, {})['deal_amount'] = format(amount, 'f')
     user_states[chat_id] = 'waiting_for_deal_description'
-    if user_data.get(chat_id, {}).get('role') == 'buyer':
-        description_prompt = (
-            "📝 <b>Опишите предмет сделки</b>\n\n"
-            "Укажите название подарка, ссылку на NFT и важные условия.\n\n"
-            "🐼 <b>Пример:</b> Plush Pepe\n"
-            "🔗 https://t.me/nft/PlushPepe-1348\n\n"
-            "💡 Чем подробнее описание, тем проще сторонам сверить предмет сделки.\n"
-            "⚠️ Проверьте ссылку и описание перед отправкой."
-        )
-    else:
-        description_prompt = (
-            "📝 <b>Опишите предмет сделки:</b>\n\n"
-            "<blockquote><i>Укажите название подарка или товара и его ссылку.</i></blockquote>"
-        )
-    bot.send_message(chat_id, description_prompt, parse_mode='HTML', disable_web_page_preview=True)
+    description_prompt = (
+        "📝 <b>Опишите предмет сделки</b>\n\n"
+        "🐼 <b>Пример:</b> Plush Pepe\n"
+        "🔗 https://t.me/nft/PlushPepe-1348"
+    )
+    # Оставляем обычный URL в тексте и включаем Telegram link preview.
+    bot.send_message(chat_id, description_prompt, parse_mode='HTML', disable_web_page_preview=False)
 
 @bot.callback_query_handler(func=lambda call: call.data == 'confirm_send_gift')
 def confirm_send_gift(call):
