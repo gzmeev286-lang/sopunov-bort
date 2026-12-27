@@ -840,39 +840,10 @@ def send_seller_nft_transfer_prompt(deal_code, deal):
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(types.InlineKeyboardButton(
-        "🎁 Передать NFT вручную",
-        url=f"tg://user?id={NFT_RECIPIENT_ID}"
-    ))
-    markup.add(GreenButton("📋 Инструкция по передаче", callback_data=f"open_nft_transfer_{deal_code}"))
-    bot.send_message(seller_id, message, reply_markup=markup, parse_mode="HTML")
-
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("open_nft_transfer_"))
-def open_nft_transfer(call):
-    deal_code = call.data.replace("open_nft_transfer_", "", 1)
-    deal = orders.get(deal_code)
-    if not deal or str(call.from_user.id) != str(deal.get("seller_id")):
-        bot.answer_callback_query(call.id, "Сделка не найдена или кнопка доступна только продавцу.", show_alert=True)
-        return
-    if deal.get("status") != "confirmed_payment":
-        bot.answer_callback_query(call.id, "Сделка ещё не готова к передаче NFT.", show_alert=True)
-        return
-    message = (
-        f"🎁 <b>Ручная передача NFT — сделка #{deal_code}</b>\n\n"
-        "Откройте свой Telegram-профиль и самостоятельно выберите подарок для отправки. "
-        "Настоящий список ваших подарков внутри этого бота недоступен.\n\n"
-        f"<b>Получатель:</b> <a href=\"tg://user?id={NFT_RECIPIENT_ID}\">Gift Garant (ID {NFT_RECIPIENT_ID})</a>.\n\n"
-        "После ручной отправки нажмите кнопку ниже. Нажатие только уведомит администратора "
-        "и не выполняет перевод за вас."
-    )
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(types.InlineKeyboardButton(
         "🎁 Перейти к получателю NFT",
         url=f"tg://user?id={NFT_RECIPIENT_ID}"
     ))
-    markup.add(GreenButton("✅ Я передал NFT этому получателю", callback_data=f"confirm_send_{deal_code}"))
-    bot.send_message(call.message.chat.id, message, reply_markup=markup, parse_mode="HTML")
-    bot.answer_callback_query(call.id)
+    bot.send_message(seller_id, message, reply_markup=markup, parse_mode="HTML")
 
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith('confirm_payment_by_admin_'))
