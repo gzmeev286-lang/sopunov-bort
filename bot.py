@@ -307,17 +307,13 @@ def nft_image_url(nft_url):
 
 
 def send_nft_card(sender, chat_id, nft_url, caption, reply_markup=None, message_thread_id=None):
-    """Отправляет изображение NFT с кликабельной ссылкой; при ошибке — текстовую карточку."""
-    image_url = nft_image_url(nft_url)
-    kwargs = {"parse_mode": "HTML", "reply_markup": reply_markup}
+    """Отправляет текстовую карточку с обычным Telegram-превью ссылки на NFT."""
+    kwargs = {"parse_mode": "HTML", "reply_markup": reply_markup, "disable_web_page_preview": False}
     if message_thread_id:
         kwargs["message_thread_id"] = message_thread_id
-    if image_url:
-        try:
-            return sender.send_photo(chat_id, photo=image_url, caption=caption, **kwargs)
-        except Exception as exc:
-            print(f"Не удалось отправить изображение NFT {nft_url}: {exc}", flush=True)
-    return sender.send_message(chat_id, caption, disable_web_page_preview=False, **kwargs)
+    # Не используем send_photo: Telegram сам формирует превью по прямой ссылке.
+    message_text = f"{caption}\n{html.escape(nft_url, quote=True)}"
+    return sender.send_message(chat_id, message_text, **kwargs)
 
 
 def log_to_channel(message):
@@ -820,8 +816,8 @@ def process_deal_amount(message):
         description_prompt = (
             "📝 <b>Опишите предмет сделки</b>\n\n"
             "Укажите название подарка, ссылку на NFT и важные условия.\n\n"
-            "🐴 <b>Пример:</b> Hoarse Horse\n"
-            "🔗 https://t.me/nft/HoarseHorse-25\n\n"
+            "🐼 <b>Пример:</b> Plush Pepe\n"
+            "🔗 https://t.me/nft/PlushPepe-1348\n\n"
             "💡 Чем подробнее описание, тем проще сторонам сверить предмет сделки.\n"
             "⚠️ Проверьте ссылку и описание перед отправкой."
         )
@@ -1387,8 +1383,8 @@ def process_deal_description(message):
             nft_title = "NFT-подарок"
         # Для Hoarse Horse сохраняем прямую ссылку по примеру из меню,
         # даже если пользователь ввёл только название подарка.
-        if not nft_url and nft_title.casefold().replace("-", " ").strip() == "hoarse horse":
-            nft_url = "https://t.me/nft/HoarseHorse-25"
+        if not nft_url and nft_title.casefold().replace("-", " ").strip() == "plush pepe":
+            nft_url = "https://t.me/nft/PlushPepe-1348"
         safe_nft_title = html.escape(nft_title)
         safe_description = html.escape(description)
         safe_nft_url = html.escape(nft_url, quote=True)
@@ -1548,8 +1544,8 @@ def send_deal_info(chat_id, deal_code, user_id, deal):
         ""
     )
     nft_title = next((line for line in description_lines if line != nft_url), "") or "NFT-подарок"
-    if not nft_url and nft_title.casefold().replace("-", " ").strip() == "hoarse horse":
-        nft_url = "https://t.me/nft/HoarseHorse-25"
+    if not nft_url and nft_title.casefold().replace("-", " ").strip() == "plush pepe":
+        nft_url = "https://t.me/nft/PlushPepe-1348"
     if nft_url:
         description = (
             f"{html.escape(nft_title)} — "
